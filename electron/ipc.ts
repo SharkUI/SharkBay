@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from "electron";
+import { realpath } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { BrowserManager } from "../src/main/browser-tabs.js";
 import { CaffeinateController } from "../src/main/caffeinate.js";
@@ -173,7 +174,9 @@ export async function registerIpcHandlers(client: RuntimeClient, callbacks: IpcC
       properties: ["openDirectory"],
       message: "Choose a project directory to add",
     });
-    return { cancelled: result.canceled, paths: result.filePaths };
+    const selectedPath = result.filePaths[0];
+    if (result.canceled || !selectedPath) return { cancelled: true, paths: [] };
+    return { cancelled: false, paths: [await realpath(selectedPath)] };
   });
   ipcMain.removeHandler(channels.createBrowser);
   ipcMain.handle(channels.createBrowser, (event, payload: BrowserCreateInput) => {

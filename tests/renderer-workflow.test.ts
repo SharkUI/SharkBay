@@ -25,6 +25,8 @@ describe("renderer workflow contracts", () => {
       { id: "local:/workspace/B", uri: "local:/workspace/B", name: "B", providerId: "local", providerKind: "local" as const, displayPath: "/workspace/B", rootUri: "local:/workspace" },
     ];
     expect(resolveSelectedCandidate(candidates, "local:/workspace/B")?.id).toBe("local:/workspace/B");
+    expect(resolveSelectedCandidate(candidates, "local:/workspace/A", "/workspace/B")?.id).toBe("local:/workspace/B");
+    expect(resolveSelectedCandidate(candidates, "local:/workspace/B", "/workspace/missing")?.id).toBe("local:/workspace/B");
     expect(resolveSelectedCandidate(candidates, "/workspace/missing")?.id).toBe("local:/workspace/A");
     expect(resolveSelectedCandidate([], null)).toBeNull();
   });

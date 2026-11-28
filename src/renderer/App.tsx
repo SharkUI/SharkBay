@@ -494,20 +494,20 @@ async function renameProjectAlias(uri: string, name: string): Promise<void> {
   await handler({ uri, name });
 }
 
-async function pickAndAddProjects(selectedPath?: string): Promise<string[]> {
+async function pickAndAddProject(selectedPath?: string): Promise<string | null> {
   let projectPath = selectedPath;
   if (!projectPath) {
     const picker = getBridge().config?.pickProjectFolder;
     if (!picker) throw new Error("Folder picker is not exposed by the preload API.");
     const result = await picker();
-    if (result.cancelled) return [];
+    if (result.cancelled) return null;
     projectPath = result.paths[0];
   }
-  if (!projectPath) return [];
+  if (!projectPath) return null;
   const addHandler = getBridge().config?.addProject;
   if (!addHandler) throw new Error("Project add is not exposed by the preload API.");
   await addHandler({ path: projectPath });
-  return [projectPath];
+  return projectPath;
 }
 
 async function cloneRemoteProject(url: string, parentPath?: string): Promise<string | null> {
@@ -749,6 +749,7 @@ export function App() {
   const [caffeinateMode, setCaffeinateMode] = useState<CaffeinateMode>("auto");
   const caffeinateActive = isCaffeinateActive(caffeinateMode, terminalWorking);
   const refreshInFlight = useRef(false);
+  const projectRefreshVersion = useRef(0);
 
   const bridgeAvailable = typeof window !== "undefined" && Boolean(window.sharkBay);
 
@@ -757,7 +758,8 @@ export function App() {
     if (selectedCandidate) writeStoredSelectedProjectId(selectedCandidate.id);
   }, [selectedCandidate?.id]);
 
-  async function refreshProjects(options: RefreshOptions = {}): Promise<{ candidates: ProjectCandidate[] }> {
+  async function refreshProjects(options: RefreshOptions & { selectPath?: string } = {}): Promise<{ candidates: ProjectCandidate[] }> {
+    const version = ++projectRefreshVersion.current;
     const setBusy = options.setBusy ?? true;
     if (setBusy) setLoading(true);
     setScanErrors([]);
@@ -767,6 +769,8 @@ export function App() {
       const configHandler = bridge.config?.listRoots;
       if (!configHandler) throw new Error("Root listing is not exposed by the preload API.");
       const [rootConfig, scan] = await Promise.all([configHandler(), scanProjects()]);
+      const nextCandidates = scan.candidates ?? [];
+      if (version !== projectRefreshVersion.current) return { candidates: nextCandidates };
       if (isAppConfig(rootConfig)) {
         setAppearanceTheme(normalizeAppearanceTheme(rootConfig.appearanceTheme));
         setTerminalColorScheme(rootConfig.terminalColorScheme ?? null);
@@ -781,20 +785,15 @@ export function App() {
         setConfiguredProjects(rootConfig.configuredProjects ?? []);
         setProjectAliases(rootConfig.projectAliases ?? {});
       }
-      const nextCandidates = scan.candidates ?? [];
-
       setCandidates(nextCandidates);
       setScanErrors(scan.errors ?? []);
-      setSelectedId((current) => {
-        if (current && nextCandidates.some((c) => c.id === current)) return current;
-        return nextCandidates[0]?.id ?? null;
-      });
+      setSelectedId((current) => resolveSelectedCandidate(nextCandidates, current, options.selectPath)?.id ?? null);
       return { candidates: nextCandidates };
     } catch (error) {
-      setToast({ tone: "error", message: asMessage(error) });
+      if (version === projectRefreshVersion.current) setToast({ tone: "error", message: asMessage(error) });
       return { candidates };
     } finally {
-      if (setBusy) setLoading(false);
+      if (version === projectRefreshVersion.current) setLoading(false);
     }
   }
 
@@ -900,18 +899,18 @@ export function App() {
               onRefresh={refreshWorkspace}
               onOpenSettings={() => setView("settings")}
               onPickProject={async (selectedPath) => {
-                const paths = await pickAndAddProjects(selectedPath);
-                if (paths.length) {
+                const projectPath = await pickAndAddProject(selectedPath);
+                if (projectPath) {
                   setToast({ tone: "success", message: "Project added." });
-                  await refreshProjects({ showToast: false });
+                  await refreshProjects({ selectPath: projectPath });
                 }
-                return paths.length > 0;
+                return Boolean(projectPath);
               }}
               onCloneProject={async (url, parentPath) => {
                 const projectPath = await cloneRemoteProject(url, parentPath);
                 if (projectPath) {
                   setToast({ tone: "success", message: "Project cloned." });
-                  await refreshProjects({ showToast: false });
+                  await refreshProjects({ selectPath: projectPath });
                 }
                 return projectPath;
               }}
@@ -1273,6 +1272,11 @@ function DashboardView({
     setRemoteProjectUrl("");
   }
 
+  function closeProjectPanels() {
+    setProjectsOpen(false);
+    setDetailsOpen(false);
+  }
+
   async function addLocalProjectFromModal(selectedPath?: string) {
     if (!selectedPath && getBridge().projects?.listHostDirectories) { setFolderPickerPurpose("local"); return; }
     setAddProjectError("");
@@ -1281,6 +1285,7 @@ function DashboardView({
       if (await onPickProject(selectedPath)) {
         setAddProjectModalOpen(false);
         setRemoteProjectUrl("");
+        closeProjectPanels();
       }
     } catch (error) {
       setAddProjectError(asMessage(error));
@@ -1300,6 +1305,7 @@ function DashboardView({
       if (projectPath) {
         setAddProjectModalOpen(false);
         setRemoteProjectUrl("");
+        closeProjectPanels();
       }
     } catch (error) {
       setAddProjectError(asMessage(error));
@@ -1425,12 +1431,11 @@ function DashboardView({
               runningServiceProjectIds={runningServiceProjectIds}
               projectActivityByProjectId={hookActivityByProjectId}
               selectedId={selectedCandidate?.id ?? null}
-              onSelect={(id) => { setSelectedId(id); setProjectsOpen(false); setDetailsOpen(false); }}
+              onSelect={(id) => { setSelectedId(id); closeProjectPanels(); }}
               onRemoveProject={onRemoveProject}
               onOpenWorktree={async (repoPath, worktreePath) => {
                 await onOpenWorktree(repoPath, worktreePath);
-                setProjectsOpen(false);
-                setDetailsOpen(false);
+                closeProjectPanels();
               }}
               hasUnsavedEditors={(worktreePath) => terminalPaneRef.current?.hasUnsavedEditors(worktreePath) ?? false}
               onRenameProject={onRenameProject}

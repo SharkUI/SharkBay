@@ -25,8 +25,11 @@ export function validTerminalResizeDimensions(cols: number | null | undefined, r
 export function resolveSelectedCandidate(
   candidates: WorkflowProjectCandidate[],
   selectedId: string | null,
+  preferredPath?: string,
 ): WorkflowProjectCandidate | null {
-  return candidates.find((item) => item.id === selectedId) ?? candidates[0] ?? null;
+  return candidates.find((item) => item.displayPath === preferredPath)
+    ?? candidates.find((item) => item.id === selectedId)
+    ?? candidates[0] ?? null;
 }
 
 export function projectActivityForCandidate(
