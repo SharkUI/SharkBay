@@ -11,7 +11,7 @@ const decompress = promisify(gunzip);
 export type MigrationPackage = { version: string; url: string; sha256: string };
 
 export function migrationPackagePaths(root: string, pkg: MigrationPackage) {
-  if (pkg.version !== "1.0.0" || !/^[a-f0-9]{64}$/.test(pkg.sha256)) throw new Error("Invalid Runtime package identity");
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(pkg.version) || !/^[a-f0-9]{64}$/.test(pkg.sha256)) throw new Error("Invalid Runtime package identity");
   const directory = path.join(root, `runtime-${pkg.version}-${pkg.sha256}`);
   return {
     directory, node: path.join(directory, "bin", "node"),

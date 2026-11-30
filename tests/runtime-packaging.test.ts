@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +24,8 @@ test("runtime tarball contains the CLI and WebUI with Node runtime dependencies"
     }));
     execFileSync("npm", ["run", "pack:fixture"], { cwd: directory, stdio: "pipe" });
     const tarball = path.join(directory, "release/sharkbay-runtime-1.2.3.tgz");
+    expect(await readFile(path.join(directory, "release/sharkbay-runtime.tgz"))).toEqual(await readFile(tarball));
+    expect(await readFile(path.join(directory, "release/sharkbay-update.sh"), "utf8")).toContain("updateRuntime");
     const files = execFileSync("tar", ["-tzf", tarball], { encoding: "utf8" }).trim().split("\n");
     expect(files).toEqual(expect.arrayContaining([`package/${cli}`, `package/${web}`, "package/LICENSE"]));
     expect(files.some((file) => file.startsWith("package/dist-electron/"))).toBe(false);

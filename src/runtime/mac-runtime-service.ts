@@ -154,7 +154,7 @@ export async function matchesAdoptedRuntime(record: AdoptedRuntime, hello: Runti
     && sameArguments(configured.arguments, record.arguments);
 }
 
-export async function changeRegisteredMacRuntimeService(label: string, action: "enable" | "disable", lan: boolean) {
+export async function registeredMacRuntimeService(label: string) {
   const { file, domain, target } = serviceTarget(label);
   const agent = await readLaunchAgent(file);
   const registered = registeredService(target);
@@ -162,6 +162,7 @@ export async function changeRegisteredMacRuntimeService(label: string, action: "
   const args = agent?.ProgramArguments;
   if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) throw new Error("Unrecognized SharkBay LaunchAgent");
   let profile = standaloneServiceProfile(args);
+  let migration: { file: string; record: Extract<RuntimeMigration, { phase: "committed" }> } | undefined;
   if (!profile) {
     const index = args.indexOf("--migration-record");
     const recordFile = index === -1 ? undefined : args[index + 1];
@@ -170,9 +171,17 @@ export async function changeRegisteredMacRuntimeService(label: string, action: "
       throw new Error("Unrecognized or unfinished SharkBay Runtime migration service");
     }
     profile = { ...record, ...record.service, cli: args[1]! };
+    migration = { file: recordFile, record };
   }
   requireLaunchAgent(label, agent, args);
   if (registered && !serviceMatches(registered, file, args)) throw new Error("A different SharkBay Runtime service is registered");
+  return { file, domain, target, args, profile, registered, migration };
+}
+
+export async function changeRegisteredMacRuntimeService(label: string, action: "enable" | "disable", lan: boolean) {
+  const service = await registeredMacRuntimeService(label);
+  if (!service) return undefined;
+  const { target, domain, file, args, profile, registered } = service;
   if (action === "disable") {
     launchctl(["disable", target]);
     if (registered) await unloadService(target);

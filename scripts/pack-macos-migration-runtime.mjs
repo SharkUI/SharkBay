@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -12,12 +12,10 @@ const npm = process.env.npm_execpath;
 if (!npm) throw new Error("Run npm run pack:runtime:migration");
 const workspace = await mkdtemp(path.join(tmpdir(), "sharkbay-runtime-package-"));
 const root = path.join(workspace, "runtime");
-const output = path.resolve("release", "sharkbay-runtime-1.0.0-macos-arm64.tar.gz");
+const { version } = JSON.parse(await readFile("package.json", "utf8"));
+const output = path.resolve("release", `sharkbay-runtime-${version}-macos-arm64.tar.gz`);
 try {
   execFileSync(process.execPath, [npm, "run", "prepare:runtime", "--", root], { stdio: "inherit" });
-  const manifest = path.join(root, "package.json");
-  const metadata = JSON.parse(await readFile(manifest, "utf8"));
-  await writeFile(manifest, JSON.stringify({ ...metadata, version: "1.0.0" }, null, 2) + "\n");
   await mkdir(path.dirname(output), { recursive: true });
   const archive = path.join(workspace, "runtime.tar.gz");
   execFileSync("python3", ["-c", String.raw`

@@ -21,7 +21,7 @@
 ### macOS desktop
 
 On a new installation, install the Runtime below and start it before opening
-the desktop app. Download [SharkBay 1.0.0](https://github.com/SharkUI/SharkBay/releases/tag/v1.0.0)
+the desktop app. Download [the latest SharkBay release](https://github.com/SharkUI/SharkBay/releases/latest)
 for macOS 13 Ventura or later on Apple Silicon (arm64), or install the desktop
 app with Homebrew:
 
@@ -46,7 +46,7 @@ The standalone npm package targets macOS and Linux on x64 or arm64 with Node.js
 start it with:
 
 ```bash
-npm install -g https://github.com/SharkUI/SharkBay/releases/download/v1.0.0/sharkbay-runtime-1.0.0.tgz
+npm install -g https://github.com/SharkUI/SharkBay/releases/latest/download/sharkbay-runtime.tgz
 sharkbay serve
 ```
 
@@ -56,7 +56,23 @@ disable login startup. Use `--lan` with `serve` or `service enable` to make the
 workbench available on a trusted local network. Reachable devices on that
 network can operate host projects and terminals.
 
-See the [changelog](CHANGELOG.md#100--2026-11-28) for release details.
+### Update Runtime and WebUI
+
+Run `sharkbay update` from a terminal outside SharkBay. It checks the latest stable
+GitHub release, verifies the download and restarts an idle registered service.
+Finish open SharkBay terminals first. If you use foreground `sharkbay serve`,
+stop it before updating and start it again afterwards. Refresh browser tabs to load the new WebUI.
+
+For a 1.0.0 installation or a migrated Mac without a `sharkbay` command on
+PATH, run the official updater from the release:
+
+```bash
+curl -fsSL https://github.com/SharkUI/SharkBay/releases/latest/download/sharkbay-update.sh | sh
+```
+
+The updater preserves the service's profile, configuration, port and LAN setting.
+On a migrated Mac it uses the bundled Node installation. Desktop continues to
+check its own update channel. See the [changelog](CHANGELOG.md) for release details.
 
 ## Features
 

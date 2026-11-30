@@ -87,7 +87,7 @@ async function openEndpoints(isReady?: () => boolean) {
   startup("http-listening");
   try {
     const control = await createRuntimeControl(runtime, server, () => { void stop().catch(reportStopError); }, isReady,
-      background && process.platform === "darwin" && !migrationFile ? await readStandaloneIdentity().catch(() => undefined) : undefined);
+      await readStandaloneIdentity().catch(() => undefined));
     startup("control-ready");
     return { server, async close() { try { await control.dispose(); } finally { await server.dispose(); } } };
   } catch (error) { await server.dispose(); throw error; }

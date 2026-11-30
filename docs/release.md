@@ -4,7 +4,9 @@ SharkBay distributes Runtime and WebUI together as an npm package. The optional 
 
 ## Runtime and WebUI
 
-`npm run pack:runtime` creates `release/sharkbay-runtime-<version>.tgz` using the repository version and locked direct runtime dependencies. The archive contains the compiled Node service, CLI, and WebUI assets. It targets Node.js 22.12+ in the 22.x series on macOS and Linux x64/arm64. Install the tarball in an isolated npm prefix for release validation before publishing it. For 1.0.0, attach it to the GitHub Release so npm can install it directly from the release URL.
+`npm run pack:runtime` creates `release/sharkbay-runtime-<version>.tgz` using the repository version and locked direct runtime dependencies. The archive contains the compiled Node service, CLI, and WebUI assets. It targets Node.js 22.12+ in the 22.x series on macOS and Linux x64/arm64. Install the tarball in an isolated npm prefix for release validation before publishing it. Attach the versioned tarball, its identical fixed-name copy `sharkbay-runtime.tgz`, and `sharkbay-update.sh` to each stable GitHub Release. The fixed names provide version-independent installation and bootstrap URLs. Also build the self-contained arm64 macOS archive with `npm run pack:runtime:migration` under Node 22 and attach `sharkbay-runtime-<version>-macos-arm64.tar.gz` for migrated installations without system npm.
+
+`sharkbay update` discovers the registered service or the installed CLI, resolves the latest stable Release, compares versions, verifies its asset SHA-256, and stages it before activation. Active terminal sessions block the update. A stopped foreground Runtime loads the new package on its next start. Open an external terminal to update, then refresh WebUI tabs. The 1.0.0 bootstrap command is in the [installation guide](../README.md#update-runtime-and-webui).
 
 Serve the installed WebUI with `sharkbay serve`. The default address is `http://127.0.0.1:17777/`. `sharkbay service enable` starts it with a macOS LaunchAgent or a Linux systemd user service. `sharkbay service disable` stops the process and disables login startup. On macOS, enabling it again uses the saved profile, executable, port, and LAN settings. New services use the current user's default profile and the Node executable used at registration. `--lan` explicitly enables trusted LAN access. `SHARKBAY_RUNTIME_PORT` can set the initial service port.
 
@@ -255,6 +257,8 @@ Before producing distributable artifacts:
 5. `npm run pack:runtime`, then install the tarball and start it with a temporary runtime profile
 6. Start the unpacked desktop app against the installed runtime and verify WebUI, PTY, and desktop exit
 7. `npm run dist`
+8. Run `node --experimental-sqlite scripts/verify-runtime-update.mjs <previous.tgz> <candidate.tgz>` on macOS and Linux. On Apple Silicon also run it with the two self-contained macOS archives and the final argument `migrated`. The fixtures use separate service labels, ports and profiles.
+9. Verify the five desktop artifacts, both npm tarball names, the bootstrap script and the self-contained macOS Runtime archive on the draft before promoting the release to Latest.
 
 Local builds use ad-hoc signing unless signing and notarization credentials are configured.
 

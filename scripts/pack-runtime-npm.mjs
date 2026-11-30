@@ -32,6 +32,8 @@ try {
   const release = path.resolve("release");
   await mkdir(release, { recursive: true });
   execFileSync(process.execPath, [npm, "pack", "--pack-destination", release], { cwd: directory, stdio: "inherit" });
+  await cp(path.join(release, `sharkbay-runtime-${manifest.version}.tgz`), path.join(release, "sharkbay-runtime.tgz"));
+  await cp(new URL("./update-runtime.sh", import.meta.url), path.join(release, "sharkbay-update.sh"));
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

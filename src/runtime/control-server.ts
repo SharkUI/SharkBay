@@ -68,6 +68,10 @@ export async function createRuntimeControl(
                 attachmentUpload ??= web.openDesktopAttachmentUpload(clientId);
                 result = { origin: web.origin, token: attachmentUpload.token };
               }
+              else if (request.method === "stopIfIdle" && stop) {
+                await runtime.prepareIdleUpdate();
+                setTimeout(stop, 50);
+              }
               else if (request.method === "stop" && stop) setTimeout(stop, 50);
               else if (request.method === "terminal.attach") {
                 const sessionId = request.input?.sessionId;

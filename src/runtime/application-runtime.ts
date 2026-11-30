@@ -353,6 +353,17 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
     return { content: await readFile(file, "utf8"), name: path.basename(file) };
   }
 
+  async prepareIdleUpdate() {
+    if (!this.started || this.disposal) throw new Error("Runtime is not ready to update");
+    this.started = false;
+    try {
+      await Promise.allSettled([...this.pending]);
+      if ((await this.core.listTerminalSessions()).some((session) => session.status === "running")) {
+        throw new Error("Finish active SharkBay terminals before updating");
+      }
+    } catch (error) { this.started = true; throw error; }
+  }
+
   dispose(): Promise<void> {
     return this.disposal ??= (async () => {
       clearTimeout(this.backfillTimer);

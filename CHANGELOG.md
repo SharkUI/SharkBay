@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1] — 2026-11-30
+
+- Update Runtime and WebUI with `sharkbay update`. A release bootstrap supports existing 1.0.0 installations, including migrated Macs. Installed projects, settings and service registration carry forward.
+- Plain project folders use the same compact sidebar layout as repositories. Adding a project selects it immediately.
+- Codex activity follows automatically continued turns. Web terminal takeover and reconnection preserve drafts, focus and input control.
+
 ## [1.0.0] — 2026-11-28
 
 ### Changed
