@@ -12,8 +12,10 @@ agent: Codex GPT-6
 sessionId: 01a22102-014e-7530-bb46-e1f1d32734a5
 branch: main
 createdAt: 2026-11-28T07:19:11Z
-updatedAt: 2026-11-28T07:29:40Z
-completedAt: 2026-11-28T07:29:40Z
+updatedAt: 2026-11-30T11:08:59Z
+completedAt: 2026-11-30T11:08:59Z
+commits:
+  - 7c905a67303191ce9dc99befcf455d5d6a6d11c7
 ---
 
 ## Summary
@@ -45,6 +47,9 @@ completedAt: 2026-11-28T07:29:40Z
 - 核对 103 的 Runtime 1.0.0（PID 89564）、前端路径和局域网连接。仅发布本次构建的 Web 资源，保留旧入口和旧资源，先验证资源再原子切换入口，保持原 Runtime 进程。
 - 103 已备份原入口，校验构建文件并原子切换入口，保留旧哈希资源供回退。
 
+- 用户要求将终端接管的五个仓库文件独立提交，再与 C7G4R9-u3960864-m81ae10 的提交一并推送至 main。
+- 五个文件已提交为 7c905a6，并推送至 origin/main。
+
 ## Verification
 - 修复前 loopback 和 LAN HTTP 均复现，两项回归预期失败。
 
@@ -53,6 +58,8 @@ completedAt: 2026-11-28T07:29:40Z
 - 本地修复阶段已检查 Chrome 渲染截图。
 - 103 局域网 HTTP 的新入口、JS、CSS 与图片逐字节匹配本地构建。隔离 Chrome 实际加载新资源，WebSocket connected 且 terminal.list 成功。Runtime PID 和启动时间保持 89564、2026-11-28 14:46:14。
 - 本次为 103 的前端测试部署，未创建提交。
+
+- 提交前类型检查、711 项单元测试、23 项 Web Runtime 集成测试和暂存差异检查通过。远端 main 指向 7c905a6，工作区干净。
 
 ## Notes
 - Web 控制权属于当前 Runtime 连接。旁观和断线时仍可编辑本地草稿，只有控制端可向 PTY 发送。
