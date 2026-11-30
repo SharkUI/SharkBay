@@ -832,6 +832,7 @@ body.is-resizing-columns * {
 }
 
 .project-worktree-title strong { font-size: 12px; font-weight: 600; }
+.project-folder-title { justify-content: space-between; }
 .project-worktree-title small,
 .project-worktree-detail,
 .project-other-branches-count { font-size: 11px; opacity: 0.72; }

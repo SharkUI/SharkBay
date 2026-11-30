@@ -190,8 +190,6 @@ type TerminalPaneHandle = {
   focusTerminalSession: (terminalSessionId: string) => string | null;
 };
 
-type AgentStatusByProjectPath = Record<string, string>;
-
 const minProjectColumnWidth = 216;
 const minDetailColumnWidth = 340;
 const minTerminalColumnWidth = 420;
@@ -1159,7 +1157,6 @@ function DashboardView({
   const [hookStateBySessionId, setHookStateBySessionId] = useState<Record<string, HookSessionStateEntry>>({});
   const [agentClis, setAgentClis] = useState<AgentCli[]>([]);
   const [agentListVersion, setAgentListVersion] = useState(0);
-  const [agentStatusByProjectPath, setAgentStatusByProjectPath] = useState<AgentStatusByProjectPath>({});
   const [activeTerminalTabKind, setActiveTerminalTabKind] = useState<ActiveTerminalTabKind>(null);
   const [addProjectModalOpen, setAddProjectModalOpen] = useState(false);
   const [remoteProjectUrl, setRemoteProjectUrl] = useState("");
@@ -1353,15 +1350,6 @@ function DashboardView({
   useEffect(() => {
     if (!bridgeAvailable) return;
     const unsubscribe = getBridge().agents?.onStatus?.((event: AgentProjectStatusEvent) => {
-      setAgentStatusByProjectPath((current) => {
-        if (!event.text) {
-          if (!(event.projectPath in current)) return current;
-          const next = { ...current };
-          delete next[event.projectPath];
-          return next;
-        }
-        return current[event.projectPath] === event.text ? current : { ...current, [event.projectPath]: event.text };
-      });
       if (event.hookState) {
         const matchedProjectId = filteredCandidates.find((c) => c.displayPath === event.projectPath)?.id;
         if (event.sessionId && matchedProjectId) {
@@ -1425,7 +1413,6 @@ function DashboardView({
         <div className="project-sections">
           {filteredCandidates.length ? (
             <ProjectList
-              agentStatusByProjectPath={agentStatusByProjectPath}
               candidates={filteredCandidates}
               projectAliases={projectAliases}
               runningServiceProjectIds={runningServiceProjectIds}
@@ -3359,8 +3346,7 @@ type ProjectMenuState = {
   | { id?: never; row: ProjectTreeRowActions & { protocolInstalled?: boolean } }
 );
 
-function ProjectList({ agentStatusByProjectPath, candidates, projectAliases, runningServiceProjectIds, projectActivityByProjectId, selectedId, onSelect, onRemoveProject, onOpenWorktree, hasUnsavedEditors, onRenameProject, onUninstallProtocol, onRefresh }: {
-  agentStatusByProjectPath: AgentStatusByProjectPath;
+function ProjectList({ candidates, projectAliases, runningServiceProjectIds, projectActivityByProjectId, selectedId, onSelect, onRemoveProject, onOpenWorktree, hasUnsavedEditors, onRenameProject, onUninstallProtocol, onRefresh }: {
   candidates: ProjectCandidate[];
   projectAliases: Record<string, string>;
   runningServiceProjectIds: Set<string>;
@@ -3501,6 +3487,11 @@ function ProjectList({ agentStatusByProjectPath, candidates, projectAliases, run
   const menuSource = menuProject && activeWorktree && hasGitWorkspace && repositoryKey(menuProject) === repositoryKey(activeWorktree)
     ? activeWorktree : menuProject;
 
+  function activityPill(candidate: ProjectCandidate) {
+    const state = projectActivityForCandidate(candidate, projectActivityByProjectId);
+    return state ? <span data-status-tone={AGENT_STATUS_TONE[state]} className={cx("terminal-activity-pill", `is-${state}`)}>{AGENT_STATUS_LABELS[state]}</span> : null;
+  }
+
   function menuPosition(anchor: HTMLButtonElement, itemCount: number) {
     const rect = anchor.getBoundingClientRect();
     const height = itemCount * 32 + 12;
@@ -3528,20 +3519,17 @@ function ProjectList({ agentStatusByProjectPath, candidates, projectAliases, run
       <div className="project-list" aria-label="Projects">
         {Array.from(projects, ([id, candidate]) => {
           const isActiveProject = activeWorktree && id === (hasGitWorkspace ? repositoryKey(activeWorktree) : activeWorktree.id);
-          const usesTree = hasGitWorkspace && Boolean(candidate.gitRepository);
+          const showsWorktrees = hasGitWorkspace && Boolean(candidate.gitRepository);
           const hasRunningService = runningServiceProjectIds.has(candidate.id);
-          const projectActivity = projectActivityForCandidate(candidate, projectActivityByProjectId);
-          const hasProjectStatus = Boolean(projectActivity);
-          const agentStatus = agentStatusByProjectPath[candidate.displayPath];
-          const subtitle = projectActivity === "done" ? candidate.displayPath : agentStatus ?? candidate.displayPath;
           const displayName = projectAliases[candidate.uri] || candidate.name;
           const isRenaming = renamingId === candidate.id;
           return (
-            <div className={cx("project-row-shell", usesTree && "project-tree-row")} key={id}>
+            <div className="project-row-shell project-tree-row" key={id}>
             <button
-              className={cx("project-row", isActiveProject && !usesTree && "is-selected")}
+              className="project-row"
               type="button"
-              title={usesTree ? candidate.displayPath : undefined}
+              title={candidate.displayPath}
+              aria-expanded={Boolean(isActiveProject)}
               onClick={() => onSelect(isActiveProject && activeWorktree ? activeWorktree.id : candidate.id)}
               onContextMenu={(event) => {
                 event.preventDefault();
@@ -3576,18 +3564,15 @@ function ProjectList({ agentStatusByProjectPath, candidates, projectAliases, run
                     <span className="cell-title-text truncate">{displayName}</span>
                   )}
                 </span>
-                {!usesTree ? <span className="cell-subtitle truncate" title={subtitle}>{subtitle}</span> : null}
               </span>
               <span className="project-row-status">
-                {(!usesTree || !isActiveProject) && hasProjectStatus && projectActivity ? (
-                  <span data-status-tone={AGENT_STATUS_TONE[projectActivity]} className={cx("terminal-activity-pill", `is-${projectActivity}`)}>{AGENT_STATUS_LABELS[projectActivity]}</span>
-                ) : null}
+                {!isActiveProject && activityPill(candidate)}
               </span>
             </button>
             <button
               aria-label={`More actions for ${displayName}`}
               aria-expanded={menuOpen?.id === candidate.id}
-              className={usesTree ? "project-row-actions" : "icon-button touch-menu"}
+              className="project-row-actions"
               type="button"
               onClick={(event) => {
                 if (menuOpen?.id === candidate.id) { setMenuOpen(null); return; }
@@ -3595,15 +3580,30 @@ function ProjectList({ agentStatusByProjectPath, candidates, projectAliases, run
                 openProjectMenu(candidate, x, y, anchor);
               }}
             >…</button>
-            {usesTree && isActiveProject && activeWorktree ? <ProjectWorktrees
+            {isActiveProject && !showsWorktrees && (
+              <div className="project-worktrees">
+                <div className="project-worktree-item is-selected">
+                  <button
+                    className="project-worktree-open"
+                    type="button"
+                    aria-pressed="true"
+                    title={candidate.displayPath}
+                    onClick={() => onSelect(candidate.id)}
+                  >
+                    <span className="project-worktree-title project-folder-title">
+                      <strong className="truncate">Project folder</strong>
+                      {activityPill(candidate)}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {showsWorktrees && isActiveProject && activeWorktree ? <ProjectWorktrees
               repoPath={candidate.displayPath}
               activePath={activeWorktree.displayPath}
               candidates={candidates}
               revision={worktreeRevision}
-              activity={(worktree) => {
-                const state = projectActivityForCandidate(worktree, projectActivityByProjectId);
-                return state ? <span data-status-tone={AGENT_STATUS_TONE[state]} className={cx("terminal-activity-pill", `is-${state}`)}>{AGENT_STATUS_LABELS[state]}</span> : null;
-              }}
+              activity={activityPill}
               onOpen={onOpenWorktree}
               hasUnsavedEditors={hasUnsavedEditors}
               onRefresh={onRefresh}
