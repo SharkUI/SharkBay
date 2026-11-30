@@ -15,6 +15,7 @@ export type WebRuntimeBridge = {
   attachTerminal: (sessionId: string) => void;
   detachTerminal?: (sessionId: string) => void;
   canControl: (sessionId: string) => boolean;
+  canTakeControl?: (sessionId: string) => boolean;
   takeControl: (sessionId: string) => Promise<void>;
   attachClipboardImage?: (sessionId: string, image: Blob) => Promise<void>;
   submitAttachmentPrompt?: (input: AttachmentPromptInput) => Promise<void>;
@@ -23,7 +24,7 @@ export type WebRuntimeBridge = {
 
 export async function createWebBridge(): Promise<SharkBayBridge & { runtime: WebRuntimeBridge }> {
   const listeners = new Map<string, Set<(value: unknown) => void>>();
-  const owners = new Map<string, string | null>();
+  const controlBySession = new Map<string, boolean>();
   const sessions = new Map<string, TerminalSession>();
   const sequences = new Map<string, number>();
   const attached = new Set<string>();
@@ -65,17 +66,23 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
     if (!response.ok || !result.ok) throw new Error(result.error?.message ?? "Application command failed");
     return result.result;
   }
-  const canControl = (sessionId: string) => connection === "connected" && owners.get(sessionId) === clientId;
+  const canControl = (sessionId: string) => connection === "connected" && controlBySession.get(sessionId) === true;
+  function setTerminalControl(sessionId: string, controlled: boolean) {
+    if (controlBySession.get(sessionId) === controlled) return;
+    controlBySession.set(sessionId, controlled);
+    publish("control", undefined);
+  }
   function attachTerminal(sessionId: string) {
     attached.add(sessionId); sequences.delete(sessionId);
     if (socket?.readyState === WebSocket.OPEN && connection === "connected") socket.send(JSON.stringify({ type: "attach", sessionId }));
   }
   async function listTerminals() {
+    const listedSocket = socket;
     const result = await request("terminal.list", undefined);
+    if (socket !== listedSocket || connection !== "connected" || disposed) throw new Error("Runtime connection changed while listing terminals.");
     const ids = new Set(result.map((terminal) => terminal.session.id));
-    for (const id of sessions.keys()) if (!ids.has(id)) { sessions.delete(id); owners.delete(id); sequences.delete(id); attached.delete(id); }
-    for (const terminal of result) { owners.set(terminal.session.id, terminal.ownerId); sessions.set(terminal.session.id, terminal.session); }
-    publish("control", undefined);
+    for (const id of sessions.keys()) if (!ids.has(id)) { sessions.delete(id); sequences.delete(id); attached.delete(id); }
+    for (const terminal of result) sessions.set(terminal.session.id, terminal.session);
     return result;
   }
   function refreshTerminals() {
@@ -84,6 +91,8 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
   }
   async function connect(): Promise<void> {
     clearTimeout(retry);
+    controlBySession.clear();
+    sequences.clear();
     setConnection("connecting");
     const next = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/api/events`);
     socket = next;
@@ -102,13 +111,17 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
         if (data.type === "error") { publish("notice", data.message ?? "Terminal operation failed"); return; }
         if (data.type !== "event" || !data.name) return;
         if (data.name === "terminal:control") {
-          const control = data.payload as { sessionId: string; ownerId: string | null };
-          owners.set(control.sessionId, control.ownerId); publish("control", undefined);
+          const { sessionId, ownerId } = data.payload as { sessionId: string; ownerId: string | null };
+          const controlled = ownerId === clientId;
+          const needsSnapshot = controlled && controlBySession.get(sessionId) === false && sequences.has(sessionId);
+          // HTTP replies can arrive after a newer ownership change on this socket.
+          setTerminalControl(sessionId, controlled);
+          if (needsSnapshot) attachTerminal(sessionId);
         }
         if (data.name === "terminal:update") {
           const update = data.payload as { session: TerminalSession; reason?: string };
           sessions.set(update.session.id, update.session);
-          if (update.reason === "closed") { sessions.delete(update.session.id); attached.delete(update.session.id); sequences.delete(update.session.id); owners.delete(update.session.id); }
+          if (update.reason === "closed") { sessions.delete(update.session.id); attached.delete(update.session.id); sequences.delete(update.session.id); controlBySession.delete(update.session.id); }
           if (update.reason === "created" || update.reason === "closed") refreshTerminals();
         }
         if (data.name === "terminal:exit") {
@@ -120,8 +133,11 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
         if (data.name === "terminal:data") {
           const frame = data.payload as TerminalFrame;
           if (!attached.has(frame.sessionId)) return;
-          if (frame.reset) sequences.set(frame.sessionId, frame.sequence);
-          else {
+          if (frame.reset) {
+            sequences.set(frame.sessionId, frame.sequence);
+            // An attach to a free terminal emits the claim before its first snapshot.
+            if (!controlBySession.has(frame.sessionId)) setTerminalControl(frame.sessionId, false);
+          } else {
             const previous = sequences.get(frame.sessionId);
             if (previous === undefined) return;
             if (frame.sequence <= previous) return;
@@ -163,8 +179,9 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
     onConnection: (callback) => { callback(connection); return subscribe("connection", callback); },
     onControl: (callback) => subscribe("control", callback), onTerminalsChanged: (callback) => subscribe("terminals", callback), onNotice: (callback) => subscribe("notice", callback),
     listTerminals, attachTerminal, canControl,
+    canTakeControl: (sessionId) => connection === "connected" && controlBySession.get(sessionId) === false,
     detachTerminal: (sessionId) => { attached.delete(sessionId); sequences.delete(sessionId); },
-    takeControl: async (sessionId) => { await request("terminal.claim", { sessionId }); owners.set(sessionId, clientId); publish("control", undefined); attachTerminal(sessionId); },
+    takeControl: async (sessionId) => { await request("terminal.claim", { sessionId }); },
     attachClipboardImage: async (sessionId, image) => {
       if (!canControl(sessionId)) throw new Error("Take control of this terminal to paste an image.");
       if (!promptImageTypes.includes(image.type)) throw new Error("Paste a PNG or JPEG image.");
@@ -212,7 +229,7 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
     codeGraph: { getStatus: (input) => request("codeGraph.getStatus", input), ensureStatus: (input) => request("codeGraph.ensureStatus", input) },
     terminal: {
       create: async (input) => { const { protocolBootstrap: _bootstrap, review: _review, artifact, ...command } = input;
-        const session = artifact ? await request("artifacts.start", { repoPath: input.cwdUri.startsWith("local:") ? decodeURI(input.cwdUri.slice(6)) : new URL(input.cwdUri).pathname, taskId: artifact.taskId, agentId: input.agentId! }) : await request("terminal.create", command); sessions.set(session.id, session); owners.set(session.id, clientId); return session; },
+        const session = artifact ? await request("artifacts.start", { repoPath: input.cwdUri.startsWith("local:") ? decodeURI(input.cwdUri.slice(6)) : new URL(input.cwdUri).pathname, taskId: artifact.taskId, agentId: input.agentId! }) : await request("terminal.create", command); sessions.set(session.id, session); return session; },
       input: (input) => request("terminal.input", input),
       inputFire: (input) => {
         if (!canControl(input.sessionId)) { publish("notice", connection === "connected" ? "Take control of this terminal to type." : "Runtime disconnected; input was not sent."); return; }

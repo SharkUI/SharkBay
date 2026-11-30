@@ -2611,6 +2611,8 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
   const runtime = getBridge().runtime;
   const terminalConnected = !runtime || runtime.connection() === "connected";
   const terminalReadOnly = Boolean(selectedActiveTerminal && runtime && !runtime.canControl(selectedActiveTerminal.session.id));
+  const canTakeControl = selectedActiveTerminal && runtime && terminalConnected && terminalReadOnly
+    && (runtime.canTakeControl?.(selectedActiveTerminal.session.id) ?? true);
   const promptFocusRequest = Math.max(selectedSpace && tabFocusRequest?.projectId === selectedSpace.projectId ? tabFocusRequest.nonce : 0, hookPromptFocus);
   const agentHookSessionId = selectedActiveTerminal
     ? hookSnapshotByTerminalId[selectedActiveTerminal.session.id]?.sessionId ?? selectedActiveTerminal.hookSessionId ?? null
@@ -2749,9 +2751,9 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
         projectId={selectedSpace?.projectId ?? null}
         sessionId={selectedActiveTerminal?.session.id ?? null}
         agentHookSessionId={agentHookSessionId}
-        disabled={!selectedActiveTerminal || terminalReadOnly || !terminalConnected}
-        unavailableReason={!selectedActiveTerminal ? "No active terminal" : runtime?.connection() === "unauthorized" ? "Connection expired. Reopen the host link" : !terminalConnected ? "Reconnecting… Draft preserved" : "Take control to type…"}
-        onTakeControl={selectedActiveTerminal && runtime && terminalReadOnly && terminalConnected ? () => runtime.takeControl(selectedActiveTerminal.session.id).catch((error) => setToast({ tone: "error", message: asMessage(error) })) : undefined}
+        canSend={Boolean(selectedActiveTerminal && !terminalReadOnly && terminalConnected)}
+        unavailableReason={!selectedActiveTerminal ? "No active terminal" : runtime?.connection() === "unauthorized" ? "Connection expired. Reopen the host link" : !terminalConnected ? "Reconnecting… Draft preserved" : canTakeControl ? "Take control to send…" : "Connecting to terminal… Draft preserved"}
+        onTakeControl={canTakeControl ? () => runtime.takeControl(selectedActiveTerminal.session.id).catch((error) => setToast({ tone: "error", message: asMessage(error) })) : undefined}
         focusRequest={promptFocusRequest}
         isAgentSession={Boolean(selectedActiveTerminal?.session.agentId)}
         codexTerminal={selectedActiveTerminal?.session.agentId === "codex" ? selectedActiveTerminal.terminal : undefined}
@@ -6868,7 +6870,7 @@ function PromptInputBar({
   projectId,
   sessionId,
   agentHookSessionId,
-  disabled,
+  canSend,
   unavailableReason,
   onTakeControl,
   focusRequest,
@@ -6883,7 +6885,7 @@ function PromptInputBar({
   projectId: string | null;
   sessionId: string | null;
   agentHookSessionId: string | null;
-  disabled: boolean;
+  canSend: boolean;
   unavailableReason: string;
   onTakeControl?: () => Promise<unknown>;
   focusRequest: number;
@@ -6907,6 +6909,8 @@ function PromptInputBar({
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const attachmentRequests = useRef(new Map<string, { text: string; files: File[]; requestId: string; sending: boolean }>());
   const [isComposing, setIsComposing] = useState(false);
+  const [takingControl, setTakingControl] = useState<ReadonlySet<string>>(() => new Set());
+  const isTakingControl = sessionId !== null && takingControl.has(sessionId);
   const historyKey = isAgentSession ? (agentHookSessionId ?? sessionId) : (projectId ? `${projectId}:shell` : null);
   const [historyCursor, setHistoryCursor] = useState<{ historyKey: string; index: number; draft: string } | null>(null);
   const historyByKey = useRef<Record<string, string[]>>({});
@@ -6963,13 +6967,13 @@ function PromptInputBar({
   }, [historyKey]);
 
   useEffect(() => {
-    if (disabled || !sessionId || window.matchMedia("(pointer: coarse)").matches) return;
+    if (!sessionId || window.matchMedia("(pointer: coarse)").matches) return;
     let firstFrame = 0;
     let secondFrame = 0;
     firstFrame = window.requestAnimationFrame(() => {
       secondFrame = window.requestAnimationFrame(() => {
         const textarea = textareaRef.current;
-        if (!textarea || textarea.disabled) return;
+        if (!textarea || textarea.disabled || document.activeElement === textarea) return;
         textarea.focus({ preventScroll: true });
         const cursor = textarea.value.length;
         textarea.setSelectionRange(cursor, cursor);
@@ -6979,10 +6983,22 @@ function PromptInputBar({
       window.cancelAnimationFrame(firstFrame);
       window.cancelAnimationFrame(secondFrame);
     };
-  }, [disabled, focusRequest, sessionId]);
+  }, [focusRequest, sessionId]);
+
+  function takeControl() {
+    if (!sessionId || !onTakeControl || isTakingControl) return;
+    const textarea = textareaRef.current;
+    if (document.activeElement !== textarea && !window.matchMedia("(pointer: coarse)").matches) textarea?.focus({ preventScroll: true });
+    setTakingControl((current) => new Set(current).add(sessionId));
+    void onTakeControl().finally(() => setTakingControl((current) => {
+      const next = new Set(current);
+      next.delete(sessionId);
+      return next;
+    }));
+  }
 
   function send(data: string) {
-    if (disabled || !sessionId) return;
+    if (!canSend || !sessionId) return;
     const id = sessionId;
     const fire = getBridge().terminal?.inputFire;
     if (fire) fire({ sessionId: id, data });
@@ -7020,7 +7036,7 @@ function PromptInputBar({
   }
 
   function addFiles(files: File[]) {
-    if (disabled || !submitAttachmentPrompt || !files.length || attachmentRequests.current.get(draftKey)?.sending) return;
+    if (!canSend || !submitAttachmentPrompt || !files.length || attachmentRequests.current.get(draftKey)?.sending) return;
     setAttachmentDrafts((current) => {
       const existing = current[draftKey]?.files ?? [];
       const next = [...existing, ...files];
@@ -7033,7 +7049,7 @@ function PromptInputBar({
 
   function submit() {
     const text = value;
-    if (!sessionId || disabled || isComposing || attachmentRequests.current.get(draftKey)?.sending) return;
+    if (!sessionId || !canSend || isComposing || attachmentRequests.current.get(draftKey)?.sending) return;
     if (submitAttachmentPrompt && attachedFiles.length) {
       const previous = attachmentRequests.current.get(draftKey);
       const requestId = previous?.text === text && previous.files === attachedFiles
@@ -7082,7 +7098,7 @@ function PromptInputBar({
   }
 
   function navigateHistory(event: KeyboardEvent<HTMLTextAreaElement>, direction: "previous" | "next") {
-    if (!historyKey || disabled || !sessionId || !canUseHistoryNavigation(event, direction)) return false;
+    if (!historyKey || !canSend || !sessionId || !canUseHistoryNavigation(event, direction)) return false;
     const history = historyByKey.current[historyKey] ?? [];
     if (!history.length) return false;
     const currentCursor = historyCursor?.historyKey === historyKey ? historyCursor : null;
@@ -7127,7 +7143,7 @@ function PromptInputBar({
     const nextValue = target.value;
     setHistoryCursor(null);
     onInputCallback?.();
-    if (!disabled && sessionId && isAgentSession && !value && !attachedFiles.length && nextValue.startsWith("/")) {
+    if (canSend && sessionId && isAgentSession && !value && !attachedFiles.length && nextValue.startsWith("/")) {
       send(nextValue);
       setValue("");
       target.value = "";
@@ -7141,13 +7157,13 @@ function PromptInputBar({
 
   return (
     <>
-    {!disabled ? <div className="mobile-terminal-keys" role="group" aria-label="Terminal keys">
+    {canSend ? <div className="mobile-terminal-keys" role="group" aria-label="Terminal keys">
       {([["Esc", "\u001b"], ["Tab", "\t"], ["Ctrl+C", "\u0003"], ["↑", "\u001b[A"], ["↓", "\u001b[B"], ["←", "\u001b[D"], ["→", "\u001b[C"], ["Enter", "\r"]] as const).map(([label, data]) => (
         <button className="button compact" key={label} type="button" aria-label={`Terminal ${label}`} disabled={isSending} onPointerDown={(event) => event.preventDefault()} onClick={() => { onInteractionCallback?.(); send(data); }}>{label}</button>
       ))}
     </div> : null}
     <div className="prompt-input-bar" onPointerDown={() => onInteractionCallback?.()} aria-busy={isSending}>
-      <span className="sr-only" role="status">{disabled ? unavailableReason : ""}</span>
+      <span className="sr-only" role="status">{!canSend ? (onTakeControl && isTakingControl ? "正在接管终端" : unavailableReason) : ""}</span>
       {submitAttachmentPrompt && attachedFiles.length ? <ul className="prompt-attachment-list" aria-label="Attachments">
         {attachedFiles.map((file, index) => (
           <li key={`${index}-${file.name}`} title={file.name}>
@@ -7165,7 +7181,7 @@ function PromptInputBar({
           addFiles(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";
         }} />
-        <button type="button" aria-label="Attach files" title="Attach files" className="prompt-attachment-picker" disabled={disabled || isSending} onClick={() => attachmentInputRef.current?.click()}>
+        <button type="button" aria-label="Attach files" title="Attach files" className="prompt-attachment-picker" disabled={!canSend || isSending} onClick={() => attachmentInputRef.current?.click()}>
           <PlusIcon />
         </button>
       </> : null}
@@ -7176,9 +7192,9 @@ function PromptInputBar({
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
-        disabled={disabled}
+        disabled={!sessionId}
         readOnly={isSending}
-        placeholder={disabled ? unavailableReason : "Type here… Enter to send, Shift+Enter for newline"}
+        placeholder={canSend ? "Type here… Enter to send, Shift+Enter for newline" : unavailableReason}
         rows={1}
         value={value}
         onCompositionStart={() => setIsComposing(true)}
@@ -7196,9 +7212,12 @@ function PromptInputBar({
           setValue(e.target.value);
         }}
       />
-      {onTakeControl ? <button aria-label="接管终端" className="button compact prompt-take-control" type="button" onClick={() => void onTakeControl()}>接管</button> : null}
-      <button aria-label="Send prompt" className="prompt-input-send" disabled={disabled || isSending || (!value && !attachedFiles.length) || isComposing} title="Send (Enter)" type="button" onClick={submit}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+      <button aria-label={onTakeControl ? "接管终端" : "Send prompt"} className="prompt-input-send"
+        disabled={onTakeControl ? isTakingControl : !canSend || isSending || (!value && !attachedFiles.length) || isComposing}
+        title={onTakeControl ? "接管终端" : canSend ? "Send (Enter)" : unavailableReason} type="button"
+        onPointerDown={onTakeControl ? (event) => { if (document.activeElement === textareaRef.current) event.preventDefault(); } : undefined}
+        onClick={onTakeControl ? takeControl : submit}>
+        {onTakeControl ? (isTakingControl ? "接管…" : "接管") : <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>}
       </button>
     </div>
     </>

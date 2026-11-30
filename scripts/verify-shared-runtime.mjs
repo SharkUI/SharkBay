@@ -183,8 +183,20 @@ try {
   await until(async () => (await client.call("terminal.list")).length === 1, "fixture tabs closed by their controllers");
   await until(async () => await tabCount(browserCdp) === 1, "observer returns to one tab");
   console.log("UI_CHECK two hidden observer tabs and two controller-closed tabs stay gone after opening new tabs");
-  await browserCdp.evaluate(`document.querySelector('[aria-label="接管终端"]').click()`);
+  const prompt = `document.querySelector('.prompt-input-textarea')`;
+  const takeControl = `document.querySelector('[aria-label="接管终端"]')`;
+  await until(() => browserCdp.evaluate(`!!${takeControl}`), "observer can take control");
+  const actionWidth = await browserCdp.evaluate(`${takeControl}.getBoundingClientRect().width`);
+  await browserCdp.evaluate(`${prompt}.focus()`);
+  await browserCdp.send("Input.insertText", { text: "继续输入" });
+  await browserCdp.evaluate(`${prompt}.setSelectionRange(2, 2)`);
+  const takeoverPoint = await browserCdp.evaluate(`(() => { const bounds = ${takeControl}.getBoundingClientRect(); return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }; })()`);
+  await browserCdp.send("Input.dispatchMouseEvent", { type: "mousePressed", button: "left", clickCount: 1, ...takeoverPoint });
+  await browserCdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", button: "left", clickCount: 1, ...takeoverPoint });
   await until(() => browserCdp.evaluate(`window.sharkBay.runtime.canControl(${JSON.stringify(terminal.session.id)})`), "browser takes control");
+  await until(() => browserCdp.evaluate(`document.querySelector('[aria-label="Send prompt"]')?.disabled === false`), "browser can send its draft");
+  assert.deepEqual(await browserCdp.evaluate(`({ focused: document.activeElement === ${prompt}, value: ${prompt}.value, cursor: ${prompt}.selectionStart, width: document.querySelector('[aria-label="Send prompt"]').getBoundingClientRect().width })`),
+    { focused: true, value: "继续输入", cursor: 2, width: actionWidth });
   await until(async () => !(await desktopCdp.evaluate(`window.sharkBay.runtime.canControl(${JSON.stringify(terminal.session.id)})`)), "desktop becomes observer");
   await until(() => browserCdp.evaluate(`!!document.querySelector(".xterm.enable-mouse-events")`), "takeover restores application mouse tracking");
   await browserCdp.evaluate(`window.sharkBay.terminal.input({ sessionId: ${JSON.stringify(terminal.session.id)}, data: "echo SHARED_RUNTIME_UI_OK\\r" })`);
@@ -196,6 +208,7 @@ try {
   await browserCdp.send("Emulation.clearDeviceMetricsOverride");
   await until(async () => (await terminalCols()) === wideCols, "Chrome restores the original PTY width");
   await verifyCjkRightEdge(browserCdp, "Chrome");
+  await browserCdp.evaluate(`${prompt}.focus(); ${prompt}.setSelectionRange(2, 2)`);
   const socketPrototype = await browserCdp.send("Runtime.evaluate", { expression: "WebSocket.prototype" });
   const sockets = await browserCdp.send("Runtime.queryObjects", { prototypeObjectId: socketPrototype.result.objectId });
   const disconnected = await browserCdp.send("Runtime.callFunctionOn", {
@@ -205,17 +218,24 @@ try {
       await new Promise(resolve => { socket.addEventListener("close", resolve, {once:true}); socket.close(); });
       await new Promise(requestAnimationFrame);
       const button = document.querySelector(".terminal-tab-close");
-      const disabled = button.disabled;
+      const prompt = ${prompt};
       button.click();
-      return disabled;
+      document.execCommand("insertText", false, "断线");
+      return { closeDisabled: button.disabled, sendDisabled: document.querySelector('[aria-label="Send prompt"]').disabled, value: prompt.value, focused: document.activeElement === prompt };
     }`,
   });
-  assert.equal(disconnected.result.value, true, "Disconnected terminal close is disabled");
+  assert.deepEqual(disconnected.result.value, { closeDisabled: true, sendDisabled: true, value: "继续断线输入", focused: true });
   await until(() => browserCdp.evaluate(`window.sharkBay.runtime.connection() === "connected"
-    && document.querySelector(".terminal-tab-close")?.disabled === false`), "terminal tab stays available after reconnect");
+    && document.querySelector('[aria-label="Send prompt"]')?.disabled === false`), "terminal and draft stay available after reconnect");
+  assert.deepEqual(await browserCdp.evaluate(`({ value: ${prompt}.value, cursor: ${prompt}.selectionStart, focused: document.activeElement === ${prompt} })`),
+    { value: "继续断线输入", cursor: 4, focused: true });
   assert.ok((await client.call("terminal.list")).some(entry => entry.session.pid === terminal.session.pid));
-  console.log("UI_CHECK disconnected terminal stays open across reconnect");
+  console.log("UI_CHECK takeover and reconnect preserve the editable draft, focus and cursor");
   await browserCdp.screenshot("browser.png");
+  await browserCdp.evaluate(`${prompt}.setSelectionRange(0, 0)`);
+  await browserCdp.send("Input.insertText", { text: "echo " });
+  await browserCdp.evaluate(`document.querySelector('[aria-label="Send prompt"]').click()`);
+  await until(() => browserCdp.evaluate(hasRow("继续断线输入")), "preserved draft reaches the PTY");
   try { await desktopCdp.send("Page.bringToFront"); await desktopCdp.screenshot("electron.png"); }
   catch { console.log("UI_CHECK native screenshot unavailable; browser screenshot captured"); }
   console.log("UI_CHECK both screenshots captured");

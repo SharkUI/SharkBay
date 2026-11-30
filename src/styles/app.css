@@ -4958,8 +4958,9 @@ button.project-file-toggle:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
+  width: 44px;
   height: 28px;
+  padding: 0;
   border: none;
   border-radius: 6px;
   background: #2d5860;

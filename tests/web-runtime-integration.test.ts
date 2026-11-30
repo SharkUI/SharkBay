@@ -726,6 +726,15 @@ describe("local Web runtime end to end", () => {
     const location = new URL(origin);
     let cookie = "";
     const sockets: WebSocket[] = [];
+    let holdResponse: { method: string; arrived: () => void; released: Promise<void> } | undefined;
+    const pauseResponse = (method: string) => {
+      let signalArrival!: () => void;
+      let release!: () => void;
+      const arrived = new Promise<void>((resolve) => { signalArrival = resolve; });
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      holdResponse = { method, arrived: signalArrival, released };
+      return { arrived, release };
+    };
     class BrowserSocket extends WebSocket {
       constructor(url: string) { super(url, { headers: { Origin: origin, Cookie: cookie } }); sockets.push(this); }
     }
@@ -735,8 +744,11 @@ describe("local Web runtime end to end", () => {
     vi.stubGlobal("crypto", { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) });
     vi.stubGlobal("WebSocket", BrowserSocket);
     vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      const hold = input === "/api/command" && holdResponse?.method === JSON.parse(String(init?.body)).method ? holdResponse : undefined;
+      if (hold) holdResponse = undefined;
       const headers = new Headers(init?.headers); headers.set("Origin", origin); if (cookie) headers.set("Cookie", cookie);
       const response = await nativeFetch(new URL(input, origin), { ...init, headers });
+      if (hold) { hold.arrived(); await hold.released; }
       const setCookie = response.headers.get("set-cookie"); if (setCookie) cookie = setCookie.split(";")[0]!;
       return response;
     });
@@ -747,8 +759,41 @@ describe("local Web runtime end to end", () => {
       const off = bridge.terminal!.onData!((event) => frames.push(event));
       const session = await bridge.terminal!.create!({ cwdUri: uri }); bridge.runtime.attachTerminal(session.id);
       await waitFor(() => frames.find((frame) => frame.reset)); expect(bridge.runtime.canControl(session.id)).toBe(true);
+      const other = await connect(origin);
+      const target = { sessionId: session.id };
+      expect((await command(other, "terminal.claim", target)).ok).toBe(true);
+      await vi.waitFor(() => expect(bridge!.runtime.canControl(session.id)).toBe(false));
+
+      const staleList = pauseResponse("terminal.list");
+      const listing = bridge.runtime.listTerminals();
+      await staleList.arrived;
+      try {
+        await bridge.runtime.takeControl(session.id);
+        await vi.waitFor(() => expect(bridge!.runtime.canControl(session.id)).toBe(true));
+      } finally { staleList.release(); }
+      await listing;
+      const remainedController = bridge.runtime.canControl(session.id);
+
+      const staleClaim = pauseResponse("terminal.claim");
+      const claiming = bridge.runtime.takeControl(session.id);
+      await staleClaim.arrived;
+      try {
+        expect((await command(other, "terminal.claim", target)).ok).toBe(true);
+        await vi.waitFor(() => expect(bridge!.runtime.canControl(session.id)).toBe(false));
+      } finally { staleClaim.release(); }
+      await claiming;
+      const remainedObserver = !bridge.runtime.canControl(session.id);
+      expect({ remainedController, remainedObserver }).toEqual({ remainedController: true, remainedObserver: true });
+
+      await bridge.runtime.takeControl(session.id);
+      await vi.waitFor(() => expect(bridge!.runtime.canControl(session.id)).toBe(true));
+      other.socket.close();
       bridge.terminal!.inputFire!({ sessionId: session.id, data: "printf '%s%s\\n' 'web-bridge-' 'ok'\r" });
       await waitFor(() => frames.find((frame) => frame.data.includes("web-bridge-ok")));
+      const takeoverAvailability: boolean[] = [];
+      const observeTakeover = () => takeoverAvailability.push(bridge!.runtime.canTakeControl!(session.id));
+      const offControl = bridge.runtime.onControl(observeTakeover);
+      const offConnection = bridge.runtime.onConnection(observeTakeover);
       sockets[sockets.length - 1]!.close();
       await waitFor(() => bridge!.runtime.connection() === "disconnected" ? true : undefined);
       const notices: string[] = []; const offNotice = bridge.runtime.onNotice((notice) => notices.push(notice));
@@ -759,6 +804,9 @@ describe("local Web runtime end to end", () => {
       expect(bridge.runtime.connection()).toBe("connected");
       expect(cookie).toBe(""); expect(location.hash).toBe("");
       expect((await bridge.runtime.listTerminals())[0]!.session.pid).toBe(session.pid);
+      await vi.waitFor(() => expect(bridge!.runtime.canControl(session.id)).toBe(true));
+      expect(takeoverAvailability).not.toContain(true);
+      offControl(); offConnection();
       await bridge.terminal!.close!({ sessionId: session.id }); off(); offNotice();
     } finally { bridge?.runtime.dispose(); for (const socket of sockets) socket.terminate(); vi.unstubAllGlobals(); }
   }, 10000);
