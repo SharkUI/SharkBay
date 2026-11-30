@@ -428,6 +428,72 @@ describe("agent status lifecycle", () => {
     appendFileSync(file, JSON.stringify({ type: "event_msg", payload: { type: "turn_aborted", turn_id: "turn-a", reason: "interrupted" } }) + "\n");
     vi.advanceTimersByTime(1001); expect(read().state).toBe("interrupted");
   });
+
+  it("follows consecutive Codex goal turns without prompt hooks, even across a completion", () => {
+    const { manager, send, read, root } = harness();
+    const file = path.join(root, "rollout.jsonl"); writeFileSync(file, "");
+    const append = (type: string, turn_id: string) => appendFileSync(file, JSON.stringify({
+      timestamp: new Date().toISOString(), type: "event_msg", payload: { type, turn_id },
+    }) + "\n");
+    const states: string[] = [];
+    manager.on("stateChange", (status) => states.push(status.state));
+    send("UserPromptSubmit", { transcript_path: file });
+    const firstTurn = read().evidence.turnRevision;
+    vi.advanceTimersByTime(100);
+    append("task_complete", "turn-a");
+    append("task_started", "turn-b");
+    vi.advanceTimersByTime(1000);
+    expect(read().state).toBe("working");
+    expect(read().evidence.turnRevision).toBeGreaterThan(firstTurn);
+    expect(states).not.toContain("done");
+    const secondTurn = read().evidence.revision;
+    send("Stop", { turn_id: "turn-a" });
+    expect(read().evidence.revision).toBe(secondTurn);
+
+    append("task_complete", "turn-b");
+    vi.advanceTimersByTime(1000); expect(read().state).toBe("done");
+    append("task_started", "turn-c");
+    vi.advanceTimersByTime(1000); expect(read().state).toBe("working");
+    append("task_complete", "turn-c");
+    vi.advanceTimersByTime(1000); expect(read().state).toBe("done");
+  });
+
+  it("ignores history from a resumed Codex rollout and detaches it at a terminal boundary", () => {
+    const { manager, send, read, root } = harness();
+    const file = path.join(root, "rollout.jsonl");
+    const start = (turn_id: string) => JSON.stringify({ timestamp: new Date().toISOString(),
+      type: "event_msg", payload: { type: "task_started", turn_id },
+    }) + "\n";
+    writeFileSync(file, start("old"));
+    vi.advanceTimersByTime(100);
+    send("SessionStart", { turn_id: undefined, transcript_path: file });
+    vi.advanceTimersByTime(1000); expect(read().state).toBe("idle");
+    appendFileSync(file, start("new"));
+    vi.advanceTimersByTime(1000); expect(read().state).toBe("working");
+
+    manager.ingestProgramStatus({ agent: "codex", sessionId: "provider-session", terminalSessionId: "terminal-a",
+      cwd: root, event: "tool_start", timestamp: new Date().toISOString(),
+    }, { state: "done", sessionBoundary: true });
+    const revision = read().evidence.revision;
+    appendFileSync(file, start("detached"));
+    vi.advanceTimersByTime(1000); expect(read().evidence.revision).toBe(revision);
+  });
+
+  it("publishes one result when an automatic Codex turn has already ended by the next poll", () => {
+    const { manager, send, read, root } = harness();
+    const file = path.join(root, "rollout.jsonl"); writeFileSync(file, "");
+    send("UserPromptSubmit", { transcript_path: file }); send("Stop");
+    const firstTurn = read().evidence.turnRevision;
+    const states: string[] = [];
+    manager.on("stateChange", (status) => states.push(status.state));
+    vi.advanceTimersByTime(100);
+    for (const type of ["turn_started", "turn_aborted"]) appendFileSync(file, JSON.stringify({
+      timestamp: new Date().toISOString(), type: "event_msg", payload: { type, turn_id: "turn-b", reason: "interrupted" },
+    }) + "\n");
+    vi.advanceTimersByTime(1000);
+    expect(states).toEqual(["interrupted"]);
+    expect(read().evidence.turnRevision).toBeGreaterThan(firstTurn);
+  });
 });
 describe("program evidence", () => {
   it("clears a full child-only roster and admits a new root afterwards", () => {
@@ -519,23 +585,23 @@ describe("program evidence", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "sharkbay-rollout-")); folders.push(root);
     const file = path.join(root, "rollout.jsonl");
     writeFileSync(file, '{"type":"event_msg","payload":{"type":"task_complete","turn_id":"old"}}\n');
-    const reader = new CodexTurnReader(file); expect(reader.read("current")).toBeUndefined();
+    const reader = new CodexTurnReader(file); expect(reader.read("current").outcome).toBeUndefined();
     appendFileSync(file, '{"type":"event_msg","payload":{"type":"turn_complete",');
-    expect(reader.read("current")).toBeUndefined();
-    appendFileSync(file, '"turn_id":"current"}}\n'); expect(reader.read("current")).toBe("success");
+    expect(reader.read("current").outcome).toBeUndefined();
+    appendFileSync(file, '"turn_id":"current"}}\n'); expect(reader.read("current").outcome).toBe("success");
   });
   it("retains observed completion for a turn whose prompt hook arrives later", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "sharkbay-rollout-")); folders.push(root);
     const file = path.join(root, "rollout.jsonl");
     writeFileSync(file, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: "turn-b" } }) + "\n");
     const reader = new CodexTurnReader(file);
-    expect(reader.read("turn-a")).toBeUndefined(); expect(reader.read("turn-b")).toBe("success");
+    expect(reader.read("turn-a").outcome).toBeUndefined(); expect(reader.read("turn-b").outcome).toBe("success");
   });
   it("finds recent completion in a large rollout without replaying its full history", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "sharkbay-rollout-")); folders.push(root);
     const file = path.join(root, "rollout.jsonl");
     writeFileSync(file, "{}\n".repeat(100_000) + JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: "current" } }) + "\n");
-    expect(new CodexTurnReader(file).read("current")).toBe("success");
+    expect(new CodexTurnReader(file).read("current").outcome).toBe("success");
   });
 });
 

@@ -12,6 +12,7 @@ import type { AgentDisplayState, AgentOutcome, AgentStatusEvidence } from "../..
 export type HookEventKind =
   | "session_start"
   | "prompt"
+  | "turn_start"
   | "tool_start"
   | "tool_end"
   | "turn_end"

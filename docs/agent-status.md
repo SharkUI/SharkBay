@@ -30,7 +30,7 @@
 - 主机读取 PTY 的 OSC 7501 / OSC 9999 结构化信号。waiting/blocked 与回合结果分别映射；子记录仍工作时保持整体 working。
 - hook 优先于弱屏幕推断；OSC 与 hook 冲突通常须连续静默两分钟，旧 working/waiting 不能重开已结束回合。完成后开始的新工作进入 waiting 时立即让出，不延误用户回答。新 hook 取消等待中的 fallback。
 - 对齐 Orca `server/program-status/hook-precedence.ts`：旧 OSC waiting 与 working 都不能重开 hook 已完成的回合；只有在完成之后开始的新工作才允许覆盖。`hooks.log` 的 status 记录发布后的状态、来源证据、回合与终端身份，诊断不记录提示词或回答。
-- Codex 当前 turn_id 的 rollout 生命周期记录补足缺失的 Stop / Interrupt。增量读取，每次至多 256 KiB，积压过大时读取近期尾部并丢弃首条不完整行；有界缓存已观察的回合结果，允许 prompt hook 晚到。不从任意历史消息推断当前回合状态。
+- Codex 已绑定会话持续增量读取 rollout 生命周期。当前 turn_id 的结束记录补足缺失的 Stop / Interrupt；更新的 `task_started` 或 `turn_started` 接续目标任务中没有新 prompt hook 的回合。同一次读取已观察到新回合结束时直接发布其结果。会话结束、终端边界或归属变化释放旧读取；既有回合及历史消息不重开当前工作。每次读取至多 256 KiB，积压过大时读取近期尾部并丢弃首条不完整行；有界缓存已观察的回合结果。
 - 证据保留来源、接收时间、单调 revision、状态开始和回合开始时间。证据过期不更新时间、不产生完成提醒。
 - 结构化证据过期为 unverifiable 后，Codex 当前屏幕的工作或待回答指示可用于终端、项目及 Island 显示兜底；空闲提示符和旧完成文字不解除过期，也不覆盖有效 hook 的完成/失败/等待事实。
 

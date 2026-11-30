@@ -70,6 +70,10 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
   }
   ingestProgramStatus(event: UnifiedHookEvent, report: ProgramStatus): void {
     const previous = this.states.get(event.terminalSessionId!);
+    if (previous?.transcript && report.sessionBoundary) {
+      previous.event = { ...previous.event, transcriptPath: undefined };
+      this.watchTranscript(previous);
+    }
     const dialogCleared = Boolean(previous?.elicitation && report.sessionBoundary);
     if (dialogCleared && previous) {
       clearTimeout(previous.elicitation?.timer); previous.elicitation = undefined;
@@ -116,7 +120,7 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       turnStartedAt: report.workingSince ?? previous?.evidence.turnStartedAt ?? now, sessionBoundary: report.sessionBoundary };
     const entry: Entry = previous ?? { event, state, lead: report.state, evidence, action: "", providerBound: false, questions: new Map(), children: new Map() };
     entry.event = { ...entry.event, ...event, sessionId: entry.event.sessionId, turnId: entry.event.turnId ?? event.turnId,
-      transcriptPath: entry.event.transcriptPath ?? event.transcriptPath, outcome: report.outcome, sessionBoundary: report.sessionBoundary };
+      transcriptPath: report.sessionBoundary ? undefined : entry.event.transcriptPath ?? event.transcriptPath, outcome: report.outcome, sessionBoundary: report.sessionBoundary };
     entry.state = state; entry.lead = report.leadState ?? report.state; entry.evidence = evidence; entry.action = "";
     if (entry.lead === "done") {
       entry.providerTurnDone = true;
@@ -197,13 +201,14 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
     } });
     this.emit("stateChange", status);
   }
-  private applyEvent(event: UnifiedHookEvent, origin: AgentStatusEvidence["origin"] = "hook"): void {
+  private applyEvent(event: UnifiedHookEvent, origin: AgentStatusEvidence["origin"] = "hook", rolloutStartedAt?: number): void {
     if (!event.sessionId && !event.terminalSessionId) return;
     if (event.event === "session_start" && !event.childId) event = { ...event, sessionBoundary: true };
     const key = event.terminalSessionId ?? `${event.cwd}\0${event.sessionId}`;
     const now = Date.now();
     let entry = this.states.get(key);
-    const newTurn = event.event === "prompt" && !event.childId && !event.prompt?.trim().startsWith("<send_user_message_question_reply>");
+    const newTurn = rolloutStartedAt !== undefined || (event.event === "prompt" && !event.childId && !event.prompt?.trim().startsWith("<send_user_message_question_reply>"));
+    const sessionBoundary = !event.childId && (event.event === "session_start" || event.event === "session_end");
     if (event.elicitation) {
       if (entry && !event.childId && event.sessionId !== entry.event.sessionId) {
         const canBind = !entry.providerBound && event.elicitation.phase === "request" && event.sessionId
@@ -224,7 +229,7 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       this.handleElicitation(entry, event); return;
     }
     // A completed provider cannot settle or reopen the program's newer work or child roster.
-    if (entry?.programOwnsTurn && !newTurn && !(!event.childId && (event.event === "session_start" || event.event === "session_end"))) return;
+    if (entry?.programOwnsTurn && !newTurn && !sessionBoundary) return;
     // Child provider sessions belong to the lead's terminal; their end cannot replace its owner.
     if (entry && event.childId) event = { ...event, sessionId: entry.event.sessionId, prompt: undefined,
       turnId: entry.event.turnId, transcriptPath: undefined };
@@ -235,7 +240,7 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       entry = undefined;
     }
     if (entry?.event.turnId && event.turnId && entry.event.turnId !== event.turnId && !event.childId
-      && event.event !== "prompt" && event.event !== "session_start") return;
+      && !newTurn && event.event !== "prompt" && event.event !== "session_start") return;
     if (entry && (entry.lead === "done" || entry.providerTurnDone) && event.turnId && entry.event.turnId === event.turnId && !event.childId
       && (event.event === "tool_start" || event.event === "tool_end")) return;
     if (entry) { clearTimeout(entry.fallbackTimer); entry.fallbackTimer = undefined; }
@@ -243,19 +248,19 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
     const evidence: AgentStatusEvidence = {
       authorityId: this.authorityId, turnRevision: newTurn ? this.revision + 1 : entry?.evidence.turnRevision ?? this.revision + 1, origin, observedAt: now, revision: ++this.revision,
       stateStartedAt: entry?.evidence.stateStartedAt ?? now,
-      turnStartedAt: newTurn ? now : entry?.evidence.turnStartedAt ?? now,
+      turnStartedAt: rolloutStartedAt ?? (newTurn || sessionBoundary ? now : entry?.evidence.turnStartedAt ?? now),
       sessionBoundary: event.sessionBoundary,
     };
     if (!entry) entry = { event, lead: "done", state: "idle", action: "", evidence, questions: new Map(), children: new Map() };
     if (!event.childId) entry.providerBound = true;
-    if (newTurn || !event.childId && (event.event === "session_start" || event.event === "session_end")) {
+    if (newTurn || sessionBoundary) {
       clearTimeout(entry.elicitation?.timer); entry.elicitation = undefined;
     }
-    if (newTurn || event.event === "session_start" || event.event === "session_end") entry.programOwnsTurn = false;
+    if (newTurn || sessionBoundary) entry.programOwnsTurn = false;
     if (newTurn) entry.providerTurnDone = false;
     entry.evidence = evidence;
-    entry.event = { ...entry.event, ...event, turnId: event.turnId ?? (newTurn ? undefined : entry.event.turnId),
-      transcriptPath: event.transcriptPath ?? entry.event.transcriptPath,
+    entry.event = { ...entry.event, ...event, turnId: event.turnId ?? (newTurn || sessionBoundary ? undefined : entry.event.turnId),
+      transcriptPath: event.transcriptPath ?? (sessionBoundary ? undefined : entry.event.transcriptPath),
       backgroundAgents: event.backgroundAgents ?? entry.event.backgroundAgents,
       backgroundCommands: event.backgroundCommands ?? entry.event.backgroundCommands,
       activeCrons: event.activeCrons ?? entry.event.activeCrons, prompt: event.prompt || entry.event.prompt,
@@ -267,6 +272,7 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       if (event.event === "prompt") {
         this.answerQuestions(entry, event.prompt);
       }
+      if (event.event === "turn_start") entry.questions.clear();
       if (event.event === "session_start" || event.event === "session_end") {
         entry.questions.clear(); entry.children.clear(); entry.lead = "done";
         entry.providerTurnDone = true;
@@ -323,14 +329,22 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
     this.publish(entry);
   }
   private watchTranscript(entry: Entry): void {
-    if (entry.lead === "done" || entry.providerTurnDone) { clearInterval(entry.transcriptTimer); entry.transcriptTimer = undefined; return; }
-    const { agent, transcriptPath, turnId } = entry.event;
-    if (agent !== "codex" || !transcriptPath || !turnId) return;
+    const { agent, transcriptPath, event } = entry.event;
+    if (agent !== "codex" || !transcriptPath || event === "session_end") {
+      clearInterval(entry.transcriptTimer); entry.transcriptTimer = undefined; entry.transcript = undefined;
+      return;
+    }
     if (entry.transcript?.path !== transcriptPath) entry.transcript = { reader: new CodexTurnReader(transcriptPath), path: transcriptPath };
     if (!entry.transcriptTimer) entry.transcriptTimer = setInterval(() => {
-      if (!entry.event.turnId || !entry.transcript) return;
-      const outcome = entry.transcript.reader.read(entry.event.turnId);
-      if (outcome) this.applyEvent({ ...entry.event, event: "turn_end", childId: undefined, outcome, sessionBoundary: false });
+      if (!entry.transcript) return;
+      const { outcome, latestTurn } = entry.transcript.reader.read(entry.event.turnId);
+      // Goal continuations can begin without a prompt hook or a fresh OSC report.
+      if (latestTurn && latestTurn.id !== entry.event.turnId && latestTurn.startedAt > entry.evidence.turnStartedAt) {
+        this.applyEvent({ ...entry.event, event: latestTurn.outcome ? "turn_end" : "turn_start", turnId: latestTurn.id,
+          childId: undefined, tool: undefined, toolUseId: undefined, outcome: latestTurn.outcome, sessionBoundary: false }, "hook", latestTurn.startedAt);
+      } else if (outcome && entry.lead !== "done" && !entry.providerTurnDone) {
+        this.applyEvent({ ...entry.event, event: "turn_end", childId: undefined, outcome, sessionBoundary: false });
+      }
     }, 1000);
     entry.transcriptTimer.unref?.();
   }
