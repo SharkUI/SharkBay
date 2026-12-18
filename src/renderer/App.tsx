@@ -1,5 +1,5 @@
 import { isOlderHookSnapshot, projectHookSnapshots, type HookSessionStateEntry, type HookSnapshotByTerminalId } from "./hook-snapshots";
-import { AGENT_STATUS_TONE, AGENT_STATUS_LABELS, AGENT_STATUS_RANK, isAgentAttention, isAgentFinished, isAgentWorking, type AgentStatusEvidence } from "../shared/agent-status";
+import { AGENT_STATUS_TONE, AGENT_STATUS_LABELS, AGENT_STATUS_RANK, isAgentAttention, isAgentFinished, type AgentStatusEvidence } from "../shared/agent-status";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { CSSProperties, FormEvent, KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { FitAddon } from "@xterm/addon-fit";
@@ -21,8 +21,8 @@ import { bindTerminalObserver } from "./terminal-observer";
 import { TerminalCreateMenu } from "./terminal-create-menu";
 import { colorSchemes, getColorScheme } from "./color-schemes";
 import { promptSearchKeys } from "./prompt-search";
-import { isCaffeinateActive, normalizeCaffeinateMode, type CaffeinateMode } from "../shared/caffeinate";
-import { codexActivityWithHook, codexTerminalActivity } from "./codex-input-state";
+import type { CaffeinateMode, CaffeinateStatus } from "../shared/caffeinate";
+import { codexActivityWithHook, readCodexScreenActivity } from "../shared/codex-input-state";
 import { maxPromptAttachments, promptAttachmentSizeError } from "../shared/application-api";
 import { buildAgentSessionRestoreCommand, inferAgentSessionRestoreAgent, type AgentSessionRestoreCommand } from "../shared/agent-session-restore";
 import { hasSessionHooks } from "../shared/session-hooks";
@@ -743,9 +743,6 @@ export function App() {
   const [agentStatusCompletionSoundEnabled, setAgentStatusCompletionSoundEnabled] = useState(true);
   const [agentStatusApprovalSoundEnabled, setAgentStatusApprovalSoundEnabled] = useState(true);
   const [islandEnabled, setIslandEnabled] = useState(true);
-  const [terminalWorking, setTerminalWorking] = useState(false);
-  const [caffeinateMode, setCaffeinateMode] = useState<CaffeinateMode>("auto");
-  const caffeinateActive = isCaffeinateActive(caffeinateMode, terminalWorking);
   const refreshInFlight = useRef(false);
   const projectRefreshVersion = useRef(0);
 
@@ -779,7 +776,6 @@ export function App() {
         setAgentStatusCompletionSoundEnabled(rootConfig.agentStatusCompletionSoundEnabled ?? legacyStatusSoundsEnabled);
         setAgentStatusApprovalSoundEnabled(rootConfig.agentStatusApprovalSoundEnabled ?? legacyStatusSoundsEnabled);
         setIslandEnabled(rootConfig.islandEnabled !== false);
-        setCaffeinateMode(normalizeCaffeinateMode(rootConfig.caffeinateMode));
         setConfiguredProjects(rootConfig.configuredProjects ?? []);
         setProjectAliases(rootConfig.projectAliases ?? {});
       }
@@ -846,29 +842,6 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  useEffect(() => {
-    if (!bridgeAvailable) return;
-    const handler = getBridge().terminal?.setCaffeinateActive;
-    if (!handler) return;
-    void handler({ active: caffeinateActive }).catch((error) => {
-      setToast({ tone: "error", message: asMessage(error) });
-    });
-  }, [bridgeAvailable, caffeinateActive]);
-
-  useEffect(() => {
-    if (!bridgeAvailable) return;
-    return () => {
-      void getBridge().terminal?.setCaffeinateActive?.({ active: false })?.catch(() => {});
-    };
-  }, [bridgeAvailable]);
-
-  async function changeCaffeinateMode(mode: CaffeinateMode) {
-    const handler = getBridge().config?.setCaffeinateMode;
-    if (!handler) throw new Error("Keep awake modes are not exposed by the preload API.");
-    const config = await handler({ mode });
-    setCaffeinateMode(normalizeCaffeinateMode(config.caffeinateMode));
-  }
-
   return (
     <div className="app-shell" data-theme={appearanceTheme} data-host={getBridge().runtime?.host ?? "electron"}>
       <main className="workspace">
@@ -885,10 +858,6 @@ export function App() {
               terminalFontFamily={terminalFontFamily}
               terminalFontSize={terminalFontSize}
               terminalLineHeight={terminalLineHeight}
-              onTerminalWorkingChange={setTerminalWorking}
-              caffeinateActive={caffeinateActive}
-              caffeinateMode={caffeinateMode}
-              onCaffeinateModeChange={changeCaffeinateMode}
               
               scanErrors={scanErrors}
               selectedCandidate={selectedCandidate}
@@ -1002,19 +971,30 @@ function ToastBanner({ toast, onClose }: { toast: Toast; onClose: () => void }) 
   );
 }
 
-function SidebarStatusBar({ caffeinateActive, caffeinateMode, onCaffeinateModeChange, setToast }: {
-  caffeinateActive: boolean;
-  caffeinateMode: CaffeinateMode;
-  onCaffeinateModeChange: (mode: CaffeinateMode) => Promise<void>;
-  setToast: (toast: Toast) => void;
-}) {
+function SidebarStatusBar({ setToast }: { setToast: (toast: Toast) => void }) {
+  const [status, setStatus] = useState<CaffeinateStatus | null>(null);
   const [saving, setSaving] = useState(false);
-  const label = caffeinateActive ? "Keep awake: active" : "Keep awake: inactive";
+  const label = status?.active ? "Keep awake: active" : "Keep awake: inactive";
+
+  useEffect(() => {
+    const { config, runtime } = getBridge();
+    if (!config?.getCaffeinateStatus || !runtime) return;
+    let version = 0;
+    const unsubscribe = config.onCaffeinateChanged?.((next) => { version++; setStatus(next); });
+    const disconnect = runtime.onConnection((state) => {
+      const request = ++version;
+      if (state !== "connected") { setStatus(null); return; }
+      void config.getCaffeinateStatus!().then((next) => {
+        if (request === version) setStatus(next);
+      }).catch(() => {});
+    });
+    return () => { version++; unsubscribe?.(); disconnect(); };
+  }, []);
 
   async function changeMode(mode: CaffeinateMode) {
     setSaving(true);
     try {
-      await onCaffeinateModeChange(mode);
+      await getBridge().config!.setCaffeinateMode!({ mode });
     } catch (error) {
       setToast({ tone: "error", message: asMessage(error) });
     } finally {
@@ -1025,8 +1005,8 @@ function SidebarStatusBar({ caffeinateActive, caffeinateMode, onCaffeinateModeCh
   return (
     <div className="sidebar-status-bar">
       {getBridge().runtime ? <RuntimeStatus runtime={getBridge().runtime!} /> : null}
-      {getBridge().terminal?.setCaffeinateActive ? <span className="sidebar-status-control" title={label}>
-        <span className="sidebar-status-button" data-active={caffeinateActive} aria-hidden="true">
+      {status?.supported ? <span className="sidebar-status-control" title={label}>
+        <span className="sidebar-status-button" data-active={status.active} aria-hidden="true">
           <svg width="16.8" height="16.8" viewBox="0 0 24 24" fill="none">
             <path d="M5 9h12v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9ZM17 10h1a3 3 0 1 1 0 6h-1M4 22h15M8 3v3M12 2v4M16 3v3" />
           </svg>
@@ -1034,7 +1014,7 @@ function SidebarStatusBar({ caffeinateActive, caffeinateMode, onCaffeinateModeCh
         <select
           className="sidebar-status-select"
           aria-label="Keep awake mode"
-          value={caffeinateMode}
+          value={status.mode}
           disabled={saving}
           onChange={(event) => void changeMode(event.target.value as CaffeinateMode)}
         >
@@ -1067,10 +1047,6 @@ function DashboardView({
   onOpenWorktree,
   onRenameProject,
   onUninstallProtocol,
-  onTerminalWorkingChange,
-  caffeinateActive,
-  caffeinateMode,
-  onCaffeinateModeChange,
   terminalColorScheme,
   terminalFontFamily,
   terminalFontSize,
@@ -1096,10 +1072,6 @@ function DashboardView({
   onOpenWorktree: (repoPath: string, worktreePath: string) => Promise<void>;
   onRenameProject: (uri: string, name: string) => Promise<void>;
   onUninstallProtocol: (repoPath: string, cleanTeamContext?: boolean) => Promise<void>;
-  onTerminalWorkingChange: (working: boolean) => void;
-  caffeinateActive: boolean;
-  caffeinateMode: CaffeinateMode;
-  onCaffeinateModeChange: (mode: CaffeinateMode) => Promise<void>;
   terminalColorScheme: string | null;
   terminalFontFamily: string | null;
   terminalFontSize: number | null;
@@ -1437,12 +1409,7 @@ function DashboardView({
             </div>
           )}
         </div>
-        <SidebarStatusBar
-          caffeinateActive={caffeinateActive}
-          caffeinateMode={caffeinateMode}
-          onCaffeinateModeChange={onCaffeinateModeChange}
-          setToast={setToast}
-        />
+        <SidebarStatusBar setToast={setToast} />
       </section>
 
       <div aria-label="Resize project column" aria-orientation="vertical" className="column-resizer" role="separator" tabIndex={0}
@@ -1474,7 +1441,6 @@ function DashboardView({
           onProjectActivityChange={(nextActivity) =>
             setHookActivityByProjectId((current) => sameActivityMap(current, nextActivity) ? current : nextActivity)
           }
-          onTerminalWorkingChange={onTerminalWorkingChange}
           onAgentSessionClear={clearAgentSession}
         />
       </section>
@@ -1607,8 +1573,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
   onAgentSessionClear: (agentSessionId: string) => void;
   onRunningServiceProjectIdsChange: (projectIds: Set<string>) => void;
   onProjectActivityChange: (activityByProjectId: Record<string, ProjectActivityState>) => void;
-  onTerminalWorkingChange: (working: boolean) => void;
-}>(function TerminalPane({ appearanceTheme, agentClis, bridgeAvailable, browserLayoutKey, candidate, hookStateBySessionId, projectAliases, isVisible, terminalColorScheme, terminalFontFamily, terminalFontSize, terminalLineHeight, setToast, onActiveTabKindChange, onAgentListRefreshRequested, onAgentSessionClear, onRunningServiceProjectIdsChange, onProjectActivityChange, onTerminalWorkingChange }, ref) {
+}>(function TerminalPane({ appearanceTheme, agentClis, bridgeAvailable, browserLayoutKey, candidate, hookStateBySessionId, projectAliases, isVisible, terminalColorScheme, terminalFontFamily, terminalFontSize, terminalLineHeight, setToast, onActiveTabKindChange, onAgentListRefreshRequested, onAgentSessionClear, onRunningServiceProjectIdsChange, onProjectActivityChange }, ref) {
   const compact = useCompactWebLayout();
   const [spaces, setSpaces] = useState<Record<string, TerminalSpace>>({});
   const [codexActivityByTerminalId, setCodexActivityByTerminalId] = useState<Record<string, ProjectActivityState>>({});
@@ -1642,16 +1607,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
     const update = () => {
       const activity: Record<string, ProjectActivityState> = {};
       for (const tab of tabs) {
-        const buffer = tab.terminal.buffer.active;
-        const lines: string[] = [];
-        for (let row = 0; row < tab.terminal.rows; row++) {
-          const line = buffer.getLine(buffer.baseY + row);
-          if (!line) continue;
-          const text = line.translateToString(false);
-          if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
-          else lines.push(text);
-        }
-        const state = codexTerminalActivity(lines);
+        const state = readCodexScreenActivity(tab.terminal);
         if (state) activity[tab.session.id] = state;
       }
       setCodexActivityByTerminalId((current) => sameActivityMap(current, activity) ? current : activity);
@@ -1809,13 +1765,11 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
   useEffect(() => {
     const compute = () => {
       const byProject: Record<string, ProjectActivityState> = {};
-      let working = false;
       for (const space of Object.values(spaces)) {
         for (const tab of space.tabs) {
           const isActiveTab = tabIdForTab(tab) === space.activeId;
           const state = agentTabLightState(tab, isActiveTab, hookStateByTerminalId);
           if (!state) continue;
-          if (isAgentWorking(state)) working = true;
           const current = byProject[space.projectId];
           if (!current || priorityOf(state) > priorityOf(current)) {
             byProject[space.projectId] = state;
@@ -1823,13 +1777,12 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
         }
       }
       onProjectActivityChange(byProject);
-      onTerminalWorkingChange(working);
     };
     compute();
     window.addEventListener("focus", compute);
     window.addEventListener("blur", compute);
     return () => { window.removeEventListener("focus", compute); window.removeEventListener("blur", compute); };
-  }, [spaces, hookStateByTerminalId, onProjectActivityChange, onTerminalWorkingChange]);
+  }, [spaces, hookStateByTerminalId, onProjectActivityChange]);
 
   const selectedSpace = candidate?.id ? spaces[candidate.id] ?? null : null;
   const canCreate = bridgeAvailable && Boolean(candidate?.uri) && (candidate?.providerKind === "local") && (!getBridge().runtime || getBridge().runtime!.connection() === "connected");

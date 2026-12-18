@@ -1,3 +1,4 @@
+import type { CaffeinateStatus } from "../src/shared/caffeinate.js";
 import { contextBridge, ipcRenderer } from "electron";
 import { appChannels } from "../src/shared/app-events.js";
 import type { AttachmentPromptInput } from "../src/shared/application-api.js";
@@ -9,7 +10,6 @@ import type {
   AgentProjectStatusEvent,
   AppConfig,
   AppearanceThemeInput,
-  CaffeinateActiveInput,
   CaffeinateModeInput,
   StatusChangeNotificationsInput,
   TerminalAppearanceInput,
@@ -215,6 +215,12 @@ const sharkBayApi = {
     setAppearanceTheme: (input: AppearanceThemeInput) => invoke<AppConfig>(channels.setAppearanceTheme, input),
     setStatusChangeNotifications: (input: StatusChangeNotificationsInput) => invoke<AppConfig>(channels.setStatusChangeNotifications, input),
     setIslandEnabled: (input: { enabled: boolean }) => invoke<AppConfig>(channels.setIslandEnabled, input),
+    getCaffeinateStatus: () => invoke<CaffeinateStatus>(channels.getCaffeinateStatus),
+    onCaffeinateChanged: (callback: (status: CaffeinateStatus) => void) => {
+      const listener = (_event: unknown, status: CaffeinateStatus) => callback(status);
+      ipcRenderer.on("power:changed", listener);
+      return () => ipcRenderer.removeListener("power:changed", listener);
+    },
     setCaffeinateMode: (input: CaffeinateModeInput) => invoke<AppConfig>(channels.setCaffeinateMode, input),
     setTerminalAppearance: (input: TerminalAppearanceInput) => invoke<AppConfig>(channels.setTerminalAppearance, input)
   },
@@ -244,7 +250,6 @@ const sharkBayApi = {
     loadPromptHistory: (input: { sessionId: string }) => invoke<string[]>(channels.loadSessionPromptHistory, input),
     resize: (input: TerminalResizeInput) => invoke<TerminalSession>(channels.resizeTerminal, input),
     close: (input: TerminalCloseInput) => invoke<TerminalSession>(channels.closeTerminal, input),
-    setCaffeinateActive: (input: CaffeinateActiveInput) => invoke<void>(channels.setCaffeinateActive, input),
     onData: (callback: (event: TerminalDataEvent) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: TerminalDataEvent) => callback(payload);
       ipcRenderer.on(channels.terminalData, listener);

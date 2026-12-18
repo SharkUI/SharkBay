@@ -58,6 +58,8 @@ export type RuntimeCapabilities = { host: "web"; projectsManagedOnHost: true; ar
 export type HostDirectoryListing = { path: string; parentPath: string | null; directories: Array<{ name: string; path: string }> };
 
 export type ApplicationMethodMap = {
+  "power.getStatus": Command<void, import("./caffeinate.js").CaffeinateStatus>;
+  "config.setCaffeinateMode": Command<T.CaffeinateModeInput, T.AppConfig>;
   "config.get": Command<void, T.AppConfig>;
   "config.addProject": Command<T.ProjectConfigInput, T.AppConfig>;
   "config.cloneProject": Command<Required<T.CloneProjectInput>, T.CloneProjectResult>;

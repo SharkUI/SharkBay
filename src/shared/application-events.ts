@@ -1,4 +1,5 @@
 export const applicationEvents = {
+  caffeinateChanged: "power:changed",
   terminalData: "terminal:data",
   terminalUpdate: "terminal:update",
   terminalExit: "terminal:exit",

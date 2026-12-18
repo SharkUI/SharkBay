@@ -1,3 +1,4 @@
+import { mergeAgentScreenState, isAgentWorking, type AgentDisplayState } from "../shared/agent-status.js";
 import { ProgramStatusReader } from "../main/hooks/program-status.js";
 import { execFile } from "node:child_process";
 import { HookBridge } from "../main/hooks/bridge.js";
@@ -26,6 +27,7 @@ export type AgentRuntimeOptions = {
   emit: (channel: string, payload: unknown) => void;
   resolveRepoPath: (value: string) => Promise<string>;
   socketDir?: string;
+  onActivityChange?: () => void;
 };
 
 export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, options: AgentRuntimeOptions) {
@@ -106,16 +108,19 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
                 pid: state.pid,
                 terminalSessionId: terminalId,
               };
+              options.onActivityChange?.();
               options.emit(channels.agentStatus, statusEvent);
             }
           });
         }
       }
+      options.onActivityChange?.();
       options.emit(channels.terminalUpdate, event);
     });
     listenCore("terminalExit", (event) => {
       pendingCodexPrompts.delete(event.sessionId);
       const session = terminalSessions.get(event.sessionId);
+      if (session) terminalSessions.set(session.id, { ...session, status: "exited" });
       hookStateManager.finishTerminal(event.sessionId, event.exitCode !== 0, session?.agentId ? { agent: session.agentId, sessionId: session.id, terminalSessionId: session.id, cwd: localPathFromUri(session.cwdUri), event: "session_end", timestamp: new Date().toISOString() } : undefined);
       programStatusReaders.delete(event.sessionId);
       reviewRunManager?.handleTerminalExit(event.sessionId);
@@ -127,6 +132,7 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
       for (const [sid, tid] of hookSessionToTerminal) {
         if (tid === event.sessionId) hookSessionToTerminal.delete(sid);
       }
+      options.onActivityChange?.();
       options.emit(channels.terminalExit, event);
     });
     listenCore("installLog", (event) => {
@@ -188,6 +194,7 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
           terminalSessionId,
           lastPrompt: storedPrompt ?? event.lastPrompt,
         };
+        options.onActivityChange?.();
         options.emit(channels.agentStatus, statusEvent);
       };
 
@@ -347,10 +354,12 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
         closeTerminal: async (sessionId) => { await core.closeTerminal({ sessionId }); },
         reserveReviewPath,
         onStarted: (event: ReviewRunStartedEvent) => {
+          options.onActivityChange?.();
           if (event.run.origin !== "agent") return;
           options.emit(channels.reviewRunStarted, event);
         },
         onUpdated: (event: ReviewRunUpdatedEvent) => {
+          options.onActivityChange?.();
           options.emit(channels.reviewRunUpdated, event);
         },
       });
@@ -481,6 +490,23 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
       lastPrompt: entry.terminalSessionId ? promptStore.get(entry.terminalSessionId) ?? entry.lastPrompt : entry.lastPrompt ?? promptStore.get(entry.sessionId) ?? undefined }));
   }
   return {
+    hasWorkingTerminal(codexActivity: (id: string) => AgentDisplayState | null): boolean {
+      for (const session of terminalSessions.values()) {
+        if (!session.agentId || session.status !== "running") continue;
+        const review = reviewRunManager?.forTerminal(session.id);
+        if (review) {
+          if (review.status === "running") return true;
+          continue;
+        }
+        let hook = hookStateManager.getStatusForTerminal(session.id);
+        if (!hook) {
+          const sessionId = findAgentSessionForTerminal(session.id, session.agentId);
+          if (sessionId) hook = hookStateManager.getStatus(null, sessionId);
+        }
+        if (isAgentWorking(mergeAgentScreenState(codexActivity(session.id), hook?.state))) return true;
+      }
+      return false;
+    },
     start, stop, getStatuses, agentSessionWatcher, hookStateManager, hookSessionToTerminal, promptStore, hookBridge, hookConnectors,
     registerCreatedTerminal, findAgentSessionForTerminal, flushPendingPrompt,
     reviewRuns: requireReviewRunManager, artifactRuns: requireArtifactRunManager,

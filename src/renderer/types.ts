@@ -1,5 +1,5 @@
 import type { AgentDisplayState, AgentStatusEvidence } from "../shared/agent-status.js";
-import type { CaffeinateMode } from "../shared/caffeinate.js";
+import type { CaffeinateMode, CaffeinateStatus } from "../shared/caffeinate.js";
 
 export type AppearanceTheme = "day" | "night" | "morning";
 
@@ -700,6 +700,8 @@ export type SharkBayBridge = {
     setAppearanceTheme?: (input: { theme: AppearanceTheme }) => Promise<AppConfig>;
     setStatusChangeNotifications?: (input: { enabled?: boolean; completionEnabled?: boolean; approvalEnabled?: boolean }) => Promise<AppConfig>;
     setIslandEnabled?: (input: { enabled: boolean }) => Promise<AppConfig>;
+    getCaffeinateStatus?: () => Promise<CaffeinateStatus>;
+    onCaffeinateChanged?: (callback: (status: CaffeinateStatus) => void) => () => void;
     setCaffeinateMode?: (input: { mode: CaffeinateMode }) => Promise<AppConfig>;
     setTerminalAppearance?: (input: { colorScheme?: string | null; fontFamily?: string | null; fontSize?: number | null; lineHeight?: number | null }) => Promise<AppConfig>;
   };
@@ -730,7 +732,6 @@ export type SharkBayBridge = {
     loadPromptHistory?: (input: { sessionId: string }) => Promise<string[]>;
     resize?: (input: TerminalResizeInput) => Promise<TerminalSession>;
     close?: (input: TerminalCloseInput) => Promise<TerminalSession>;
-    setCaffeinateActive?: (input: { active: boolean }) => Promise<void>;
     onData?: (callback: (event: TerminalDataEvent) => void) => () => void;
     onExit?: (callback: (event: TerminalExitEvent) => void) => () => void;
     onUpdate?: (callback: (event: TerminalUpdateEvent) => void) => () => void;

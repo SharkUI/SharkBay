@@ -7,12 +7,15 @@ import type { TerminalSession, TerminalDataEvent, TerminalUpdateEvent } from "..
 import { ApplicationError, type TerminalFrame } from "../shared/application-api.js";
 import { xtermMouse } from "../shared/xterm-mouse.js";
 
-type Screen = { terminal: Terminal; serializer: SerializeAddon; queue: Promise<void>; sequence: number };
+import { readCodexScreenActivity } from "../shared/codex-input-state.js";
+import type { AgentDisplayState } from "../shared/agent-status.js";
+
+type Screen = { codexActivity?: AgentDisplayState | null; terminal: Terminal; serializer: SerializeAddon; queue: Promise<void>; sequence: number };
 
 export class TerminalState {
   private readonly screens = new Map<string, Screen>();
   private readonly owners = new Map<string, string>();
-  constructor(private readonly core: CoreRuntime, private readonly emit: (channel: string, payload: unknown) => void) {
+  constructor(private readonly core: CoreRuntime, private readonly emit: (channel: string, payload: unknown) => void, private readonly onActivityChange?: () => void) {
     core.on("terminalUpdate", this.onUpdate);
     core.on("terminalData", this.onData);
   }
@@ -55,12 +58,21 @@ export class TerminalState {
     // The controlling renderer answers queries (including its actual theme colors).
     // Without a controller, keep headless query replies available to background PTYs.
     terminal.onData((data) => { if (!this.owners.has(session.id)) this.core.inputTerminal({ sessionId: session.id, data }); });
-    this.screens.set(session.id, { terminal, serializer, queue: Promise.resolve(), sequence: 0 });
+    const screen: Screen = { terminal, serializer, queue: Promise.resolve(), sequence: 0 };
+    this.screens.set(session.id, screen);
+    if (session.agentId === "codex") terminal.onWriteParsed(() => {
+      const activity = readCodexScreenActivity(terminal);
+      if (screen.codexActivity !== activity) {
+        screen.codexActivity = activity;
+        this.onActivityChange?.();
+      }
+    });
   }
   attach(sessionId: string, send: (frame: TerminalFrame) => void): Promise<void> {
     const screen = this.screen(sessionId);
     return this.enqueue(screen, () => send(this.snapshot(sessionId, screen)));
   }
+  codexActivity(sessionId: string) { return this.screens.get(sessionId)?.codexActivity ?? null; }
   owner(sessionId: string): string | null { return this.owners.get(sessionId) ?? null; }
   acceptsBracketedPaste(sessionId: string): boolean { return this.screen(sessionId).terminal.modes.bracketedPasteMode; }
   claim(sessionId: string, clientId: string): { ownerId: string } {

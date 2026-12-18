@@ -7,6 +7,8 @@ const file: Rule = { required: ["projectUri", "relativePath"], strings: ["projec
 const repo: Rule = { required: ["repoPath"], strings: ["repoPath"] };
 const session: Rule = { required: ["sessionId"], strings: ["sessionId"] };
 export const applicationInputRules: Record<ApplicationMethod, Rule> = {
+  "power.getStatus": {},
+  "config.setCaffeinateMode": { required: ["mode"], strings: ["mode"] },
   "config.get": {},
   "config.addProject": { strings: ["path", "uri"] },
   "config.cloneProject": { required: ["url", "parentPath"], strings: ["url", "parentPath"] },
@@ -70,6 +72,7 @@ export function validateApplicationInput(method: string, value: unknown): Record
     if (rule.objects?.includes(key) && (!field || typeof field !== "object" || Array.isArray(field))) throw new ApplicationError("INVALID_INPUT", `Invalid ${key}`);
   }
   for (const key of rule.required ?? []) if (data[key] === undefined || (typeof data[key] === "string" && !(data[key] as string).length && key !== "content" && key !== "data")) throw new ApplicationError("INVALID_INPUT", `Missing ${key}`);
+  if (method === "config.setCaffeinateMode" && !["off", "on", "auto"].includes(String(data.mode))) throw new ApplicationError("INVALID_INPUT", "Invalid keep awake mode");
   if (method === "projects.writeFile" && data.create !== undefined && data.create !== "file" && data.create !== "directory") throw new ApplicationError("INVALID_INPUT", "Invalid create mode");
   for (const key of ["cols", "rows"]) if (data[key] !== undefined && (!Number.isInteger(data[key]) || (data[key] as number) < 1 || (data[key] as number) > 500)) throw new ApplicationError("INVALID_INPUT", `Invalid ${key}`);
   if (data.service) {

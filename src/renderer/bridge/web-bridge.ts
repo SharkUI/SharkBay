@@ -214,6 +214,9 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
       removeWorktree: (input) => request("config.removeWorktree", input),
       deleteLocalBranch: (input) => request("config.deleteLocalBranch", input),
       setAppearanceTheme: (input) => request("config.setAppearanceTheme", input), setTerminalAppearance: (input) => request("config.setTerminalAppearance", input),
+      getCaffeinateStatus: () => request("power.getStatus", undefined),
+      onCaffeinateChanged: (callback) => subscribe("power:changed", callback),
+      setCaffeinateMode: (input) => request("config.setCaffeinateMode", input),
       setStatusChangeNotifications: (input) => request("config.setStatusChangeNotifications", input),
     },
     projects: {

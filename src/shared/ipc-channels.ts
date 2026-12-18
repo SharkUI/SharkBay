@@ -82,7 +82,7 @@ export const ipcChannels = {
   usageGetReport: "usage:getReport",
   dockBadgeUpdate: "dock:badgeUpdate",
   contentReady: "app:contentReady",
-  setCaffeinateActive: "app:setCaffeinateActive",
+  getCaffeinateStatus: "power:getStatus",
   setHooksEnabled: "agents:setHooksEnabled",
   hookGetSessions: "hooks:getSessions",
   createWorktree: "git:createWorktree",

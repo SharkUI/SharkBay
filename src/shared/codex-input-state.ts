@@ -1,4 +1,4 @@
-import { mergeAgentScreenState, type AgentDisplayState } from "../shared/agent-status.js";
+import { mergeAgentScreenState, type AgentDisplayState } from "./agent-status.js";
 type CodexActivity = AgentDisplayState;
 
 function liveLines(screenLines: readonly string[]): string[] {
@@ -36,4 +36,17 @@ export function codexTerminalActivity(screenLines: readonly string[]): CodexActi
 
 export function codexActivityWithHook(terminalState: CodexActivity, hookState?: CodexActivity): CodexActivity {
   return mergeAgentScreenState(terminalState, hookState);
+}
+
+export function readCodexScreenActivity(terminal: Pick<import("@xterm/headless").Terminal, "rows" | "buffer">): CodexActivity | null {
+  const buffer = terminal.buffer.active;
+  const lines: string[] = [];
+  for (let row = 0; row < terminal.rows; row++) {
+    const line = buffer.getLine(buffer.baseY + row);
+    if (!line) continue;
+    const text = line.translateToString(false);
+    if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+    else lines.push(text);
+  }
+  return codexTerminalActivity(lines);
 }

@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, stat, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CaffeinateController } from "../main/caffeinate.js";
+import { isCaffeinateActive, type CaffeinateMode, type CaffeinateStatus } from "../shared/caffeinate.js";
+import { applicationEvents } from "../shared/application-events.js";
 import { createCoreRuntime } from "../core/core-runtime.js";
 import { toLocalProjectUri } from "../core/project-uri.js";
 import { CODEGRAPH_PLUGIN_ID } from "../plugins/bundled/codegraph-detector.js";
@@ -57,7 +60,9 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       return undefined;
     },
   });
-  readonly terminals = new TerminalState(this.core, (name, payload) => this.emit("event", name, payload));
+  private caffeinateMode: CaffeinateMode = "auto";
+  private readonly caffeinate = new CaffeinateController(() => this.publishCaffeinateStatus());
+  readonly terminals = new TerminalState(this.core, (name, payload) => this.emit("event", name, payload), () => this.onActivityChange());
   private agents!: ReturnType<typeof createAgentRuntime>;
   private usage!: TokenUsageDb;
   private collector!: TokenUsageCollector;
@@ -78,6 +83,14 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
     this.paths = Object.freeze({ userDataPath: path.resolve(paths.userDataPath), configPath: path.resolve(paths.configPath) });
     const resolveRepo = (repoPath: string) => resolveRuntimeRepoPath(this.paths, fileURLToLocalPath(repoPath));
     this.handlers = {
+      "power.getStatus": () => this.caffeinateStatus(),
+      "config.setCaffeinateMode": async (input) => {
+        const config = await setCaffeinateMode(this.paths, input);
+        this.caffeinateMode = config.caffeinateMode;
+        try { await this.applyCaffeinate(); }
+        finally { this.publishCaffeinateStatus(); }
+        return config;
+      },
       "config.get": () => loadRuntimeConfig(this.paths),
       "config.addProject": async (input) => {
         const value = input.path ?? input.uri;
@@ -234,6 +247,7 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       this.collector = new TokenUsageCollector(this.usage);
       this.agents = createAgentRuntime(this.paths, this.core, {
         socketDir,
+        onActivityChange: () => this.onActivityChange(),
         resolveRepoPath: (value) => resolveRuntimeRepoPath(this.paths, value),
         emit: (name, payload) => { if (name !== "terminal:data") this.emit("event", name, payload); },
       });
@@ -243,7 +257,9 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       startup("agents-ready");
       this.backfillTimer = setTimeout(() => { this.backfill = this.collector.backfill(this.backfillCancellation.signal).catch((error) => console.error("Usage backfill:", error)); }, 5000);
       this.backfillTimer.unref();
+      this.caffeinateMode = config.caffeinateMode;
       this.started = true;
+      await this.applyCaffeinate().catch((error) => console.error("Keep awake:", error));
       startup("core-ready");
       if (config.telegram?.enabled) {
         startup("telegram-init-started");
@@ -266,6 +282,26 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
     });
     this.pending.add(operation);
     try { return await operation; } finally { this.pending.delete(operation); }
+  }
+
+  private caffeinateStatus(): CaffeinateStatus {
+    return { mode: this.caffeinateMode, supported: process.platform === "darwin", active: this.caffeinate.active };
+  }
+
+  private publishCaffeinateStatus(): void {
+    this.emit("event", applicationEvents.caffeinateChanged, this.caffeinateStatus());
+  }
+
+  private applyCaffeinate(): Promise<void> {
+    const working = process.platform === "darwin" && this.caffeinateMode === "auto"
+      && this.agents.hasWorkingTerminal((id) => this.terminals.codexActivity(id));
+    return this.caffeinate.setActive(isCaffeinateActive(this.caffeinateMode, working));
+  }
+
+  private onActivityChange(): void {
+    if (this.started && !this.disposal && this.caffeinateMode === "auto" && process.platform === "darwin") {
+      void this.applyCaffeinate().catch((error) => console.error("Keep awake:", error));
+    }
   }
 
   private queueConfig<T>(action: () => Promise<T>): Promise<T> {
@@ -299,10 +335,6 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       const config = await this.queueConfig(() => setIslandEnabled(this.paths, input));
       this.emit("event", "runtime:config", config);
       return config;
-    }
-    if (method === "config.setCaffeinateMode") {
-      if (!["off", "on", "auto"].includes(input?.mode)) throw new Error("Invalid power mode");
-      return this.queueConfig(() => setCaffeinateMode(this.paths, input));
     }
     if (method === "desktop.tabs") { if (!Array.isArray(input)) throw new Error("Tabs required"); this.telegram?.setTabs(input); return; }
     if (method === "desktop.sessions") return this.agents.getStatuses();
@@ -371,7 +403,7 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       const errors: unknown[] = [];
       for (const cleanup of [
         () => this.core.stopJobs(), () => this.core.cancelAllCodeGraphJobs(), () => Promise.allSettled([...this.pending]),
-        () => this.tasks.stop(), () => this.telegram?.dispose(), () => this.agents?.stop(), () => this.backfill,
+        () => this.caffeinate.setActive(false), () => this.tasks.stop(), () => this.telegram?.dispose(), () => this.agents?.stop(), () => this.backfill,
         () => this.collector?.dispose(), () => this.core.dispose(), () => this.terminals.dispose(),
         () => this.usage?.close(), () => this.closeStartupEndpoints?.(), () => this.releaseLock?.(),
       ]) { try { await cleanup(); } catch (error) { errors.push(error); } }

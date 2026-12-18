@@ -2,7 +2,6 @@ import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from "electro
 import { realpath } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { BrowserManager } from "../src/main/browser-tabs.js";
-import { CaffeinateController } from "../src/main/caffeinate.js";
 import { shareLocalArtifact, type ShareArtifactInput, type ShareArtifactResult } from "../src/main/share-artifact.js";
 import { showSharePopover, type ShowSharePopoverInput } from "../src/main/share-popover.js";
 import { closeFindPopover, focusFindPopover, isFindPopoverOpen, sendFindResult, showFindPopover } from "./find-popover.js";
@@ -19,7 +18,6 @@ export type IpcCallbacks = {
   onStatusChangeNotificationsChanged?: (config: Pick<AppConfig, "statusChangeNotificationsEnabled" | "agentStatusCompletionSoundEnabled" | "agentStatusApprovalSoundEnabled">) => void;
 };
 const browserManager = new BrowserManager();
-const caffeinate = new CaffeinateController();
 let activeFindBrowserId: string | null = null;
 let lastFindQuery = "";
 let refocusPopoverOnResult = false;
@@ -32,7 +30,6 @@ export async function disconnectRuntime(): Promise<void> {
   const client = runtimeClient;
   runtimeClient = undefined;
   client?.dispose();
-  await caffeinate.setActive(false);
 }
 async function callRuntime<T = any>(method: string, input?: unknown): Promise<T> {
   if (!runtimeClient) throw new Error("Runtime is not connected");
@@ -91,6 +88,7 @@ export async function registerIpcHandlers(client: RuntimeClient, callbacks: IpcC
   }
   bindRuntime(client);
   const methods: Record<string, string> = {
+    [channels.getCaffeinateStatus]: "power.getStatus",
     [channels.listRoots]: "config.get", [channels.addProject]: "config.addProject", [channels.removeProject]: "config.removeProject", [channels.renameProject]: "config.renameProject", [channels.createWorktree]: "config.createWorktree",
     [channels.openWorktree]: "config.openWorktree", [channels.removeWorktree]: "config.removeWorktree", [channels.deleteLocalBranch]: "config.deleteLocalBranch",
     [channels.setAppearanceTheme]: "config.setAppearanceTheme", [channels.setStatusChangeNotifications]: "config.setStatusChangeNotifications", [channels.setIslandEnabled]: "config.setIslandEnabled", [channels.setCaffeinateMode]: "config.setCaffeinateMode", [channels.setTerminalAppearance]: "config.setTerminalAppearance",
@@ -129,7 +127,6 @@ export async function registerIpcHandlers(client: RuntimeClient, callbacks: IpcC
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message ?? "Could not send the prompt.");
   });
-  handle(channels.setCaffeinateActive, async (input: { active: boolean }) => { await caffeinate.setActive(input.active === true); });
   browserManager.on("update", (event: BrowserUpdateEvent, ownerWindow) => {
     const windows = event.reason === "created" ? [ownerWindow] : BrowserWindow.getAllWindows();
     windows.forEach((window) => {

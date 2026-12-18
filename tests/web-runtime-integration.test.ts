@@ -631,7 +631,6 @@ describe("local Web runtime end to end", () => {
   });
   it("keeps desktop-only administration off the network command endpoint", async () => {
     const browser = await connect();
-    expect((await command(browser, "config.setCaffeinateMode", { mode: "off" })).status).toBe(404);
     expect((await command(browser, "config.setIslandEnabled", { enabled: false })).status).toBe(404);
     expect((await command(browser, "desktop.sessions")).status).toBe(404);
     const desktop = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(desktop);
@@ -645,16 +644,62 @@ describe("local Web runtime end to end", () => {
       expect((await desktop.call("config.get")).islandEnabled).toBe(enabled);
     }
     desktop.off("event", onIslandConfig);
+  });
+
+  it("shares keep awake mode and actual host state across browser and desktop connections", async () => {
+    const browser = await connect();
+    const desktop = await RuntimeClient.connect(runtime.paths.userDataPath);
+    desktops.push(desktop);
+    const supported = process.platform === "darwin";
+    expect((await command(browser, "config.setCaffeinateMode", { mode: "invalid" })).status).toBe(400);
     expect((await desktop.call("config.get")).caffeinateMode).toBe("auto");
-    expect((await desktop.call("config.setCaffeinateMode", { mode: "off" })).caffeinateMode).toBe("off");
-    expect((await command(browser, "config.get")).result.caffeinateMode).toBe("off");
     await Promise.all([
-      desktop.call("config.setCaffeinateMode", { mode: "on" }),
-      command(browser, "config.renameProject", { uri, name: "Shared fixture" }),
+      command(browser, "config.setCaffeinateMode", { mode: "on" }),
+      desktop.call("config.renameProject", { uri, name: "Shared fixture" }),
     ]);
     const saved = await desktop.call("config.get");
     expect(saved.caffeinateMode).toBe("on"); expect(saved.projectAliases[uri]).toBe("Shared fixture");
+    const status = { mode: "on", active: supported, supported };
+    expect(await desktop.call("power.getStatus")).toEqual(status);
+    await waitFor(() => browser.messages.find((m) => m.name === "power:changed" && m.payload.active === supported && m.payload.mode === "on"));
+    browser.socket.terminate();
+    desktop.dispose();
+    const next = await connect();
+    expect((await command(next, "power.getStatus")).result).toEqual(status);
+    const other = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(other);
+    await other.call("config.setCaffeinateMode", { mode: "off" });
+    await waitFor(() => next.messages.find((m) => m.name === "power:changed" && m.payload.mode === "off" && !m.payload.active));
+    await other.call("config.setCaffeinateMode", { mode: "auto" });
   });
+
+  it.skipIf(process.platform !== "darwin")("keeps Auto active until the last working host terminal finishes", async () => {
+    const browser = await connect();
+    const desktop = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(desktop);
+    const cwdUri = uri;
+    const screen = await desktop.call("terminal.create", { cwdUri, agentId: "codex" });
+    const hooks = await desktop.call("terminal.create", { cwdUri, agentId: "claude" });
+    const output = (sessionId: string, data: string) => runtime.core.emit("terminalData", { sessionId, stream: "stdout", data });
+    const expectActive = (active: boolean) => vi.waitFor(async () => {
+      expect(await desktop.call("power.getStatus")).toMatchObject({ mode: "auto", active });
+    });
+    try {
+      await desktop.call("config.setCaffeinateMode", { mode: "auto" });
+      await expectActive(false);
+      output(screen.id, "\r\nWorking (esc to interrupt)\r\n");
+      await expectActive(true);
+      output(hooks.id, "\x1b]7501;state=working\x07");
+      browser.socket.terminate();
+      await desktop.call("terminal.close", { sessionId: screen.id });
+      await expectActive(true);
+      output(hooks.id, "\x1b]7501;state=blocked\x07");
+      await expectActive(false);
+      output(hooks.id, "\x1b]7501;state=working\x07");
+      await expectActive(true);
+      await desktop.call("terminal.close", { sessionId: hooks.id });
+      await expectActive(false);
+    } finally { runtime.core.closeAllTerminalSessions(); }
+  });
+
   it("resolves Review project URIs before filesystem access on desktop and WebUI", async () => {
     const desktop = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(desktop);
     const browser = await connect();

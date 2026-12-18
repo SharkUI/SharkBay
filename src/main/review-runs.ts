@@ -200,8 +200,12 @@ export class ReviewRunManager {
     });
   }
 
+  forTerminal(sessionId: string) {
+    return [...this.runs.values()].find((candidate) => candidate.reviewerTerminalSessionId === sessionId);
+  }
+
   handleTerminalExit(sessionId: string): void {
-    const run = [...this.runs.values()].find((candidate) => candidate.reviewerTerminalSessionId === sessionId);
+    const run = this.forTerminal(sessionId);
     if (!run || run.status !== "running") return;
     run.status = "failed";
     run.completedAt = this.timestamp();

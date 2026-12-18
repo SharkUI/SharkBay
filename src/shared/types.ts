@@ -107,10 +107,6 @@ export type TerminalAppearanceInput = {
   lineHeight?: number | null;
 };
 
-export type CaffeinateActiveInput = {
-  active: boolean;
-};
-
 export type ExecutionTargetKind = "local" | "container" | "wsl";
 
 export type ExecutionTargetStatus = "available" | "unavailable" | "auth-required" | "unknown";

@@ -4,7 +4,7 @@ import { ApplicationRuntime } from "../src/runtime/application-runtime.js";
 // Exercise only the real startup coordinator method. No ApplicationRuntime or
 // service constructor is called; all I/O and collaborators are inert fixtures.
 const state = vi.hoisted(() => ({
-  config: { disabledPluginIds: [], telegram: { enabled: true } },
+  config: { caffeinateMode: "auto", disabledPluginIds: [], telegram: { enabled: true } },
   init: vi.fn(), agentsStart: vi.fn(), release: vi.fn(), milestones: vi.fn(),
 }));
 vi.mock("node:fs/promises", () => ({ mkdir: vi.fn().mockResolvedValue(undefined) }));
@@ -16,7 +16,7 @@ vi.mock("../src/runtime/profile-lock.js", () => ({ acquireProfileLock: async () 
 vi.mock("../src/main/token-usage-db.js", () => ({ TokenUsageDb: class {} }));
 vi.mock("../src/main/token-usage-collector.js", () => ({ TokenUsageCollector: class { backfill = vi.fn(); } }));
 vi.mock("../src/runtime/agent-runtime.js", () => ({ createAgentRuntime: () => ({
-  start: state.agentsStart, agentSessionWatcher: { setUsageCollector: vi.fn() },
+  start: state.agentsStart, hasWorkingTerminal: () => false, agentSessionWatcher: { setUsageCollector: vi.fn() },
 }) }));
 vi.mock("../src/runtime/telegram-runtime.js", () => ({ createRuntimeTelegram: () => ({ init: state.init }) }));
 vi.mock("../src/main/startup-timing.js", () => ({ createStartupTimer: () => state.milestones }));
@@ -34,6 +34,7 @@ function coordinator() {
   return Object.assign(Object.create(ApplicationRuntime.prototype), {
     paths: { userDataPath: "/fixture/startup", configPath: "/fixture/config.json" },
     core: { applyDisabledPlugins: vi.fn().mockResolvedValue(undefined) },
+    caffeinate: { setActive: vi.fn().mockResolvedValue(undefined) },
     backfillCancellation: new AbortController(),
     // Error paths must not reach the real cleanup coordinator either.
     dispose: vi.fn().mockResolvedValue(undefined),

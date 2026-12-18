@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codexActivityWithHook, codexHasPendingInput, codexTerminalActivity } from "../src/renderer/codex-input-state.js";
+import { codexActivityWithHook, codexHasPendingInput, codexTerminalActivity } from "../src/shared/codex-input-state.js";
 
 describe("Codex pending input", () => {
   it("detects a collapsed asynchronous question while Codex still reports Working", () => {
