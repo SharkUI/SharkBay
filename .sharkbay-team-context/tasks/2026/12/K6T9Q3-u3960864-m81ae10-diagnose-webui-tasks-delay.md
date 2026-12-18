@@ -12,12 +12,12 @@ agent: Codex GPT-6
 sessionId: 01a288ca-a901-79c2-a16e-de60424d9ed0
 branch: main
 createdAt: 2026-12-18T12:04:37Z
-updatedAt: 2026-12-18T12:17:30Z
-completedAt: 2026-12-18T12:17:30Z
+updatedAt: 2026-12-18T12:52:08Z
+completedAt: 2026-12-18T12:52:08Z
 ---
 
 ## Summary
-已在本地修复 WebUI Tasks 全量传输和大事件导致的延迟及断连。按项目缓存带版本的轻量列表，合并在途读取，按需获取详情并压缩任务响应，WebSocket 仅推送变更通知。
+已修复 WebUI Tasks 全量传输和大事件导致的延迟及断连，部署至 103 的 Runtime 和配套 WebUI。按项目缓存带版本的轻量列表，合并在途读取，按需获取详情并压缩任务响应，WebSocket 仅推送变更通知。
 
 ## Files
 - .sharkbay/tasks/K6T9Q3-u3960864-m81ae10-diagnose-webui-tasks-delay.md
@@ -34,6 +34,8 @@ completedAt: 2026-12-18T12:17:30Z
 - tests/web-runtime-integration.test.ts
 - tests/project-tasks-switch.test.ts
 - docs/current-facts.md
+- 103 的 ~/.sharkbay/install/tasks-K6T9Q3/（备份和部署包）
+- 103 的 ~/Library/Application Support/SharkBay/runtime-migration/ 与 ~/Library/LaunchAgents/xyz.sharkbay.runtime.plist
 
 ## Work
 - 已核对 T8P4W2-u3960864-m81ae10、R9P4W7-u3960864-m81ae10 和 W7K3N8-u3960864-m81ae10。用 CodeGraph 定位 TasksDetailTab 与 getTasks，计划对比线上命令响应及列表显示时刻。
@@ -45,6 +47,10 @@ completedAt: 2026-12-18T12:17:30Z
 - 右栏与终端标题按项目共用缓存和在途请求，按点击获取详情并防止旧响应覆盖新版本。新增下载中变化、重新校验和桌面兼容回归。
 - 已更新 docs/current-facts.md。补充重连期间失败请求的重新校验与详情失败时返回列表的回归。
 - 完成隔离的新旧构建与 Chrome 对照，清理临时项目及旧版构建目录。
+- 用户确认部署至 103。复核 K6T9Q3-u3960864-m81ae10 和 W7K3N8-u3960864-m81ae10，检查会话，备份当前版，更新 Runtime 及配套 WebUI，保留桌面端与配置。
+- 从 5b18642 和本轮 13 个文件差异在独立目录打包，未修改正式发行物。在 103 备份 LaunchAgent、profile 和迁移决策，旧包目录保留。新包传入后用内置 staging 安装在独立 SHA-256 路径。
+- 使用内置更新器在单次 Node 进程内按归档 SHA-256 识别同版本构建，指定本地已校验安装包，不修改正式更新源或磁盘上的更新器。旧 PID 33777 启动切换前终端数为 0，stopIfIdle 后启用新包，保留原 Desktop。
+- 验证正式地址、项目切换和真实同步通知，清理本地临时构建，保留 103 的安装包、旧版目录与备份。
 
 ## Verification
 - 103 本机 447 条任务 3,909,162 B，接口约 90 ms。局域网直连首包 106 ms，下载 16,921 ms，解析 18 ms，无压缩。285 条响应 2,788,671 B，103 本机合计 43 ms。四个可见项目均已测量，第五个配置项未出现在界面，接口拒绝读取。
@@ -55,8 +61,11 @@ completedAt: 2026-12-18T12:17:30Z
 - 完整构建、CLI 与真实 PTY、715 项单测、51 项宿主测试、26 项集成测试通过。首次临时测速脚本缺少隔离配置，创建空配置后复测。
 - 同一台 Chrome 加载 447 条模拟记录，70 ms 延迟和 170,000 B/s 下行。旧版 5b18642 为 3,644,910 B、28,494 ms、重复请求两次。新版约 55 KB、502 ms、首屏一次请求。详情 228 ms，重新打开 47 ms，未变响应含头部 348 B，打开的记录自动更新，WS 未断开。
 - 最终版 Chrome 复测 447 条列表 55,395 B、729 ms，缓存 133 ms，详情 339 ms，实时更新正常。最终 Node 22 三套类型检查、构建、CLI 真实 PTY 检查、715 项单测、51 项宿主测试、26 项集成测试及 git diff --check 均通过。构建包体积及集成测试监听器警告未阻断。
+- 103 Runtime 33777，桌面 35926，切换准备阶段终端为 0。归档 41772d72178f3de715e7964c622580e957ce280506d164d829dda6bc9ec9e3b5 校验通过。远端 WebUI 静态文件和 Runtime 改动模块摘要均等于本地产物，SQLite、PTY、CLI 检查正常。
+- 103 新 PID 18285，迁移 profile 仅变更 Node 路径，原配置摘要一致，LAN 17777 和 Auto 防休眠正常。LaunchAgent、归档回执、WebUI 页面与全部引用资源一致。桌面 PID 35926 已自动重连新 Runtime 的 control.sock。
+- Chrome 访问正式 103，加载 main-Bx8Kzca3.js。448 行 gzip 47,789 B，点击到行节点 254 ms、双帧 430 ms，打开详情 106 ms，缓存重访 10 ms、双帧 207 ms，版本未变仅传输 348 B。289 行 gzip 30,509 B、双帧 209 ms。连接保持正常，测试屏蔽终端连接操作。
+- 正式服务收到 448 条项目的真实同步通知，仅 107 B，WS 仍处于 OPEN，后续摘要列表读取与条件查询均正常。git diff --check 通过，差异摘要与构建前一致。
 
 ## Notes
-- 最初诊断阶段，保护 103 的运行会话。不记录项目任务正文或认证信息。
-- 时间为当前机器 Chrome 至 103 的样本，未操作用户 Ubuntu。建议列表只传摘要、按需读取详情、合并在途请求、推送变化通知或增量。本次后续修改在本地验证，暂不部署。
-- 未提交或部署。上线需更新 103 的 Runtime 与配套 WebUI，浏览器实测使用本机隔离数据与限速。
+- 103 沿用 1.0.1 工作区构建。备份位于 ~/.sharkbay/install/tasks-K6T9Q3/，桌面 App 未替换，未新增提交或发布。
+- 线上测量来自本机 Chrome，未操作用户 Ubuntu。已打开页面需刷新加载新版。
