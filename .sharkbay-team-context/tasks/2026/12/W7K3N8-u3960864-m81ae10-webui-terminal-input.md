@@ -12,12 +12,12 @@ agent: Codex GPT-6
 sessionId: 01a288ca-a901-79c2-a16e-de60424d9ed0
 branch: main
 createdAt: 2026-12-18T10:57:21Z
-updatedAt: 2026-12-18T11:07:26Z
-completedAt: 2026-12-18T11:07:26Z
+updatedAt: 2026-12-18T11:12:20Z
+completedAt: 2026-12-18T11:12:20Z
 ---
 
 ## Summary
-Linux 桌面浏览器中的 WebUI Codex 标签可用滚轮翻阅全屏历史、直接拖选，并使用 Ctrl+C 复制选区或中断，Ctrl+V 保留原生粘贴。普通屏幕继续滚动本地历史，观察端不发送按键。
+Linux 桌面 WebUI 的 Codex 终端支持滚轮翻阅历史，鼠标选中文字后松开左键即自动复制并保留选区。有选区时 Ctrl+C 不会中断 Codex，Ctrl+V 保留浏览器粘贴。
 
 ## Files
 - src/renderer/App.tsx
@@ -33,6 +33,8 @@ Linux 桌面浏览器中的 WebUI Codex 标签可用滚轮翻阅全屏历史、�
 - 在 Linux WebUI 的 Codex 终端复用 xterm 本地选区。控制端备用屏幕将垂直滚轮转换为 PageUp/PageDown，普通屏幕和观察端沿用本地滚动，Ctrl+C 只在有选区时交给浏览器。
 - 补充 Ctrl+滚轮、横向滚动和触控板小幅滚动回归，并将 Linux 浏览器平台模拟移到刷新前，覆盖 xterm 初始化。docs/current-facts.md 记录交互约定。
 - 将鼠标处理限定到 Linux WebUI 中标记为 Codex 的非粗指针终端，保持其他 CLI、Electron 和触屏原有策略。
+- 用户希望选字即复制。已核对同步记录 W7K3N8-u3960864-m81ae10，沿用 Linux 桌面 WebUI Codex 范围。计划验证鼠标完成选择时只写一次剪贴板，保留选区和中断保护。
+- 在活动的 Linux WebUI Codex 终端中记录左键选字，窗口收到松开事件后复用 copyText 复制非空文本。保留选区，失败显示原有错误提示，不因搜索高亮触发写入。
 
 ## Verification
 - 本机隔离 PTY 中 Codex CLI 0.175.0 启用备用屏幕、全鼠标跟踪和 SGR 编码，xterm 自身没有历史行。
@@ -44,6 +46,9 @@ Linux 桌面浏览器中的 WebUI Codex 标签可用滚轮翻阅全屏历史、�
 - 全量重跑单测 95 文件 714 项通过，Node 22 类型检查、完整构建、共享 Runtime Chrome/Electron 脚本与 git diff --check 通过。构建仅报告已有主包体积警告。
 - Codex --no-alt-screen 临时检查第一次拖到滚动后的空行，按新行坐标重测已通过。滚动本地历史没有写入 PTY。
 - 最终版本的类型检查、Vite 构建、隔离 Chrome/Electron 共享 Runtime 回归和差异检查通过。截图重定向至测试临时目录，既有验证文件未覆盖。
+- 追加自动复制断言在修改前失败，松开左键后浏览器还没有写入选区。
+- 自动复制回归通过，单击、拖动过程中无写入，松开后写入一次。Chrome 与真实 Codex 测试在隔离剪贴板模拟下覆盖双击、重复选同一内容、终端外松开、无 Clipboard API 的 HTTP 回退与权限拒绝。拒绝时选区保留，Ctrl+C 未发送中断。
+- 自动复制改动后 Vite 构建、共享 Runtime Chrome/Electron 回归、类型检查、714 项单测及 git diff --check 通过。未操作真实 Ubuntu 桌面或系统剪贴板，未部署、提交。
 
 ## Notes
 - 保留工作区 R8C2W4-u3960864-m81ae10 的未提交修改。
