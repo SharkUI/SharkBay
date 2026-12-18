@@ -2913,15 +2913,34 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
   const runtime = getBridge().runtime;
   const { terminal, session: { id: sessionId } } = tab;
   const attachImage = tab.session.agentId === "codex" ? runtime?.attachClipboardImage : undefined;
+  const linuxWebCodex = runtime?.host === "web" && tab.session.agentId === "codex"
+    && navigator.platform.startsWith("Linux") && !window.matchMedia("(pointer: coarse)").matches;
+  const selecting = useRef(false);
   useEffect(() => {
-    if (!attachImage) return;
+    if (!linuxWebCodex || !active) { selecting.current = false; return; }
+    // Finish drags outside the terminal too. Search highlights must not overwrite the clipboard.
+    const copySelection = (event: MouseEvent) => {
+      if (event.button !== 0 || !selecting.current) return;
+      selecting.current = false;
+      const text = terminal.getSelection();
+      if (text) void copyText(text).catch((error) => onError(asMessage(error)));
+    };
+    window.addEventListener("mouseup", copySelection);
+    return () => window.removeEventListener("mouseup", copySelection);
+  }, [active, linuxWebCodex, terminal, onError]);
+  useEffect(() => {
+    if (!linuxWebCodex && !attachImage) return;
     const term = tab.terminal;
     term.attachCustomKeyEventHandler((event) => {
-      if (event.type !== "keydown" || event.key.toLowerCase() !== "v" || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return true;
+      if (event.type !== "keydown" || !event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return true;
+      const key = event.key.toLowerCase();
+      // Let the browser dispatch copy to xterm, but keep Ctrl+C as interrupt without a selection.
+      if (linuxWebCodex && key === "c" && term.hasSelection()) return false;
+      if (key !== "v") return true;
       // Where Ctrl+V is the browser's paste shortcut, let it deliver the clipboard event.
       if (!navigator.platform.startsWith("Mac")) return false;
       // On macOS, Ctrl+V is Codex's shortcut. Prefer the browser's clipboard on secure origins.
-      if (term.options.disableStdin) return false;
+      if (!attachImage || term.options.disableStdin) return false;
       event.preventDefault();
       const fallback = () => {
         if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) term.input("\x16", true);
@@ -2943,7 +2962,7 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
       return false;
     });
     return () => term.attachCustomKeyEventHandler(() => true);
-  }, [attachImage, onError, tab]);
+  }, [attachImage, linuxWebCodex, onError, tab]);
   const openedRef = useRef(false);
   const onResizeRef = useRef(onResize);
   const [linkMenu, setLinkMenu] = useState<{ url: string; x: number; y: number } | null>(null);
@@ -2965,12 +2984,12 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
   useEffect(() => { if (!hostRef.current || openedRef.current) return; tab.terminal.open(hostRef.current); openedRef.current = true; }, [tab]);
   useEffect(() => {
     if (!runtime || !hostRef.current) return;
-    const observer = bindTerminalObserver(terminal, hostRef.current);
+    const observer = bindTerminalObserver(terminal, hostRef.current, linuxWebCodex);
     const update = () => observer.setReadOnly(!runtime.canControl(sessionId));
     update();
     const offControl = runtime.onControl(update), offConnection = runtime.onConnection(update);
     return () => { offControl(); offConnection(); observer.dispose(); };
-  }, [runtime, terminal, sessionId]);
+  }, [runtime, terminal, sessionId, linuxWebCodex]);
   useEffect(() => {
     if (!active || !openedRef.current) return;
     const fitAndResize = () => {
@@ -3019,7 +3038,7 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
       event.stopPropagation();
       void attachImage(tab.session.id, file).catch((error) => onError(asMessage(error)));
     } : undefined}>
-      <div className="xterm-viewport-host" ref={hostRef} />
+      <div className="xterm-viewport-host" ref={hostRef} onMouseDown={linuxWebCodex ? (event) => { selecting.current = event.button === 0; } : undefined} />
       {linkMenu ? (
         <div ref={linkMenuRef} className="terminal-link-context-menu" style={{ top: linkMenu.y, left: linkMenu.x }}>
           <button className="terminal-link-context-menu-item" type="button" onClick={() => { void getBridge().shell?.openExternal?.({ url: linkMenu.url }); setLinkMenu(null); }}>Open in Default Browser</button>

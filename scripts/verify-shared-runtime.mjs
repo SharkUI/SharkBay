@@ -240,6 +240,7 @@ try {
   catch { console.log("UI_CHECK native screenshot unavailable; browser screenshot captured"); }
   console.log("UI_CHECK both screenshots captured");
   await browserCdp.evaluate(`window.__beforeReload = true`);
+  await browserCdp.send("Emulation.setUserAgentOverride", { userAgent: await browserCdp.evaluate("navigator.userAgent"), platform: "Linux x86_64" });
   await browserCdp.send("Page.reload");
   await until(() => browserCdp.evaluate(`!window.__beforeReload && !!window.sharkBay?.runtime && !!document.querySelector('.xterm-screen')`), "browser reload");
   console.log("UI_CHECK browser reloaded");
@@ -249,6 +250,43 @@ try {
   assert.equal((await client.call("terminal.list"))[0].session.pid, terminal.session.pid);
   await browserCdp.evaluate(`window.sharkBay.runtime.takeControl(${JSON.stringify(terminal.session.id)})`);
   await browserCdp.evaluate(`window.sharkBay.terminal.input({ sessionId: ${JSON.stringify(terminal.session.id)}, data: "echo DESKTOP_EXIT_PTY_ALIVE\\r" })`);
+  // Replay Codex's full-screen mouse and paste modes in a tagged shell without launching an agent.
+  const codex = await browserCdp.evaluate(`window.sharkBay.terminal.create({ ...${fixtureInput}, agentId: "codex" })`);
+  await until(async () => await tabCount(browserCdp) === 2, "Codex fixture tab");
+  await browserCdp.evaluate('document.querySelectorAll(".terminal-tab-main")[1].click()');
+  const fullScreen = "stty -echo; printf '\\033[?1049h\\033[?1003h\\033[?1006h\\033[?2004h\\033[2J\\033[1;1HCODEX_SELECTION'; read -r fixture\r";
+  await browserCdp.evaluate(`window.sharkBay.terminal.input(${JSON.stringify({sessionId:codex.id, data:fullScreen})})`);
+  await until(() => browserCdp.evaluate(hasRow("CODEX_SELECTION")), "Codex fixture screen");
+  await browserCdp.evaluate(`window.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => window.copies.push(text) } }); void 0`);
+  await mouse("mousePressed", display.x, 1);
+  await mouse("mouseReleased", display.x, 0);
+  await mouse("mousePressed", display.x, 1);
+  await mouse("mouseMoved", display.x + 60, 1);
+  await mouse("mouseMoved", display.x + 150, 1);
+  assert.deepEqual(await browserCdp.evaluate("window.copies"), []);
+  await mouse("mouseReleased", display.x + 150, 0);
+  assert.deepEqual(await browserCdp.evaluate("window.copies"), ["CODEX_SELECTION"]);
+  const gestures = await browserCdp.evaluate(`(() => {
+    const input = document.activeElement;
+    const sent = [], data = new DataTransfer();
+    const ctrl = key => input.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode:key.toUpperCase().charCodeAt(0), ctrlKey:true, bubbles:true, cancelable:true }));
+    const fire = window.sharkBay.terminal.inputFire;
+    window.sharkBay.terminal.inputFire = ({ data }) => sent.push(data);
+    try {
+      const copy = ctrl("c");
+      input.dispatchEvent(new ClipboardEvent("copy", { clipboardData:data, bubbles:true, cancelable:true }));
+      const paste = ctrl("v");
+      input.dispatchEvent(new ClipboardEvent("paste", { clipboardData:data, bubbles:true, cancelable:true }));
+      ctrl("c");
+      for (const delta of [{ deltaY:-120, ctrlKey:true }, { deltaX:150, deltaY:120 }, { deltaY:-120 }, { deltaY:40 }, { deltaY:40 }]) {
+        input.dispatchEvent(new WheelEvent("wheel", { ...delta, bubbles:true, cancelable:true }));
+      }
+      return { copy, paste, text:data.getData("text/plain"), sent };
+    } finally { window.sharkBay.terminal.inputFire = fire; }
+  })()`);
+  assert.deepEqual(gestures, { copy:true, paste:true, text:"CODEX_SELECTION", sent:["\x1b[200~CODEX_SELECTION\x1b[201~", "\x03", "\x1b[5~", "\x1b[6~"] });
+  console.log("UI_CHECK Linux Codex auto-copy on release, paste, interrupt and wheel paging");
   browserCdp.close(); browserCdp = undefined; browser.process.kill("SIGKILL"); await Promise.race([browser.exit, new Promise((resolve) => setTimeout(resolve, 3000))]);
   console.log("UI_CHECK browser can input after desktop termination");
   await client.call("stop"); const [code] = await backendExit; assert.equal(code, 0);
