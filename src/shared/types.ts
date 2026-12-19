@@ -932,6 +932,10 @@ export type TaskViewModel = {
   readOnly: boolean;
 };
 
+export type TaskSummary = Pick<TaskViewModel,
+  "taskId" | "taskTag" | "title" | "status" | "sync" | "owner" | "agent" | "sessionId" | "machine" | "createdAt" | "sourcePath"
+> & { revision: string };
+
 export type ProjectSetupStatus = {
   github: { state: "missing" | "signed-out" | "ready"; command: string | null };
   harness: { installed: boolean; updateRequired: boolean };

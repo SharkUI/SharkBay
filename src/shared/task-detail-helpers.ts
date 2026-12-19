@@ -5,7 +5,7 @@ const TASK_FILE_NEW_ANNOTATION = /\s*\((?:new|added)\)\s*$/i;
 const TASK_TAB_TITLE_LENGTH = 10;
 const taskTitleSegmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-export function taskTitlesBySessionId(tasks: TaskViewModel[]): Record<string, string> {
+export function taskTitlesBySessionId(tasks: Pick<TaskViewModel, "sessionId" | "title" | "createdAt">[]): Record<string, string> {
   const latest = new Map<string, { title: string; createdAt: number }>();
   for (const task of tasks) {
     const sessionId = task.sessionId?.trim();

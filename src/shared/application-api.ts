@@ -107,6 +107,8 @@ export type ApplicationMethodMap = {
   "plugins.setEnabled": Command<{ pluginId: string; enabled: boolean }, T.PluginSummary[]>;
   "diagnostics.read": Command<void, T.DiagnosticsSnapshot>;
   "protocol.getTasks": Command<{ repoPath: string }, T.TaskViewModel[]>;
+  "protocol.listTasks": Command<{ repoPath: string; version?: string }, { version: string; tasks?: T.TaskSummary[] }>;
+  "protocol.getTask": Command<{ repoPath: string; taskId: string }, T.TaskViewModel | null>;
   "protocol.getStatus": Command<{ repoPath: string }, T.ProtocolStatus>;
   "protocol.install": Command<{ repoPath: string }, T.ProtocolStatus>;
   "protocol.enable": Command<{ repoPath: string }, T.ProtocolStatus>;

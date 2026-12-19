@@ -108,6 +108,44 @@ describe("local Web runtime end to end", () => {
     }
   }, 15000);
 
+  it("transfers only task rows, loads details on demand and keeps large updates off the WebSocket", async () => {
+    const browser = await connect();
+    const repoPath = project;
+    const tasksDir = path.join(project, ".sharkbay", "tasks");
+    await mkdir(tasksDir, { recursive: true });
+    const taskId = "large-body";
+    const file = path.join(tasksDir, taskId + ".md");
+    const record = "---\ntaskId: large-body\ntitle: Large record\nsessionId: session-one\n---\n## Work\n" + "abc".repeat(270000);
+    try {
+      await writeFile(file, record);
+      const first = await command(browser, "protocol.listTasks", { repoPath });
+      expect(first.ok).toBe(true);
+      expect(first.result.tasks).toMatchObject([{ taskId, title: "Large record", sessionId: "session-one", sourcePath: file }]);
+      expect(JSON.stringify(first.result).length).toBeLessThan(1024);
+      const { version } = first.result;
+      expect((await command(browser, "protocol.listTasks", { repoPath, version })).result).toEqual({ version });
+      const response = await fetch(server.origin + "/api/command", {
+        method: "POST", headers: { Origin: server.origin, "Content-Type": "application/json", "X-SharkBay-Request": "1",
+          "X-SharkBay-Client": browser.clientId, "Accept-Encoding": "gzip" },
+        body: JSON.stringify({ requestId: randomUUID(), method: "protocol.getTask", input: { repoPath, taskId } }),
+      });
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect((await response.json()).result.rawMarkdown).toBe(record);
+      expect((await command(browser, "protocol.getTask", { repoPath, taskId: "missing" })).result).toBeNull();
+      expect((await command(browser, "protocol.getTask", { repoPath: directory, taskId })).ok).toBe(false);
+      browser.messages.length = 0;
+      await writeFile(file, record + "changed");
+      const event = await waitFor(() => browser.messages.find((m) => m.name === "protocol:tasksInvalidated"));
+      expect(event.payload).toEqual({ repoPath });
+      const next = await command(browser, "protocol.listTasks", { repoPath, version });
+      expect(next.result.tasks[0].revision).not.toBe(first.result.tasks[0].revision);
+      expect(browser.socket.readyState).toBe(WebSocket.OPEN);
+    } finally {
+      await rm(file, { force: true });
+    }
+  });
+
   it("prepares Harness before a managed Agent starts and respects uninstall on both transports", async () => {
     const browser = await connect();
     const desktop = await RuntimeClient.connect(runtime.paths.userDataPath);
@@ -800,6 +838,36 @@ describe("local Web runtime end to end", () => {
     let bridge: Awaited<ReturnType<typeof createWebBridge>> | undefined;
     try {
       bridge = await createWebBridge(); expect(location.hash).toBe(""); expect(bridge.runtime.connection()).toBe("connected");
+      const protocol = bridge.protocol!;
+      const blocked = pauseResponse("protocol.listTasks");
+      const rows = protocol.getTasks!({ repoPath: project });
+      const file = path.join(project, ".sharkbay", "tasks", "pending-list.md");
+      try {
+        await blocked.arrived;
+        expect(protocol.getTasks!({ repoPath: project })).toBe(rows);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, "---\ntaskId: pending-list\ntitle: During download\n---\n## Summary\nBody");
+        const invalidation = new Promise<void>((resolve) => {
+          const socket = sockets.at(-1)!;
+          socket.on("message", function receive(message) {
+            if (JSON.parse(message.toString()).name !== "protocol:tasksInvalidated") return;
+            socket.off("message", receive);
+            resolve();
+          });
+        });
+        runtime.emit("event", "protocol:tasksChanged", { repoPath: project, tasks: [] });
+        await invalidation;
+        blocked.release();
+        const current = await rows;
+        expect(current.find((item) => item.taskId === "pending-list")?.title).toBe("During download");
+        expect(protocol.cachedTasks!(project)).toBe(current);
+        expect(await protocol.getTasks!({ repoPath: project })).toBe(current);
+        const detail = await protocol.getTask!({ repoPath: project, taskId: "pending-list" });
+        expect(detail?.summary).toBe("Body");
+      } finally {
+        blocked.release();
+        await rm(file, { force: true });
+      }
       const frames: Array<{ data: string; reset?: boolean }> = [];
       const off = bridge.terminal!.onData!((event) => frames.push(event));
       const session = await bridge.terminal!.create!({ cwdUri: uri }); bridge.runtime.attachTerminal(session.id);

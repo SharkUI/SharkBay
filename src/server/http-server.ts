@@ -21,6 +21,20 @@ const jpegSignature = Buffer.from("ffd8ff", "hex");
 const compress = promisify(gzip);
 const maxClientQueue = 2 * 1024 * 1024;
 const eventNames = new Set<string>(Object.values(applicationEvents));
+
+async function compressResponse(req: http.IncomingMessage, res: http.ServerResponse, data: Buffer): Promise<Buffer> {
+  res.setHeader("Vary", "Accept-Encoding");
+  const acceptsGzip = req.headers["accept-encoding"]?.split(",").some((entry) => {
+    const [encoding, ...parameters] = entry.trim().split(";");
+    const quality = parameters.find((parameter) => parameter.trim().startsWith("q="));
+    return encoding === "gzip" && (quality === undefined || Number(quality.trim().slice(2)) > 0);
+  });
+  if (data.length < 1024 || !acceptsGzip) return data;
+  const compressed = await compress(data);
+  res.setHeader("Content-Encoding", "gzip");
+  return compressed;
+}
+
 const contentTypes: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2" };
 
 export async function createWebServer(runtime: ApplicationRuntime, options: {
@@ -62,9 +76,11 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
   function checkOrigin(req: http.IncomingMessage): void {
     if (req.headers.origin !== `http://${req.headers.host}`) throw new ApplicationError("INVALID_ORIGIN", "Cross-site requests are not allowed", 403);
   }
-  function json(res: http.ServerResponse, status: number, value: unknown): void {
+  async function json(res: http.ServerResponse, status: number, value: unknown, req?: http.IncomingMessage): Promise<void> {
+    const data = JSON.stringify(value);
+    const body = req ? await compressResponse(req, res, Buffer.from(data)) : data;
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
-    res.end(JSON.stringify(value));
+    res.end(body);
   }
   async function body(req: http.IncomingMessage): Promise<unknown> {
     if (!req.headers["content-type"]?.startsWith("application/json")) throw new ApplicationError("INVALID_CONTENT_TYPE", "JSON is required", 415);
@@ -187,7 +203,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
           const input = await body(req) as { token?: unknown };
           const session = auth.exchange(input?.token, req.socket.remoteAddress ?? "loopback");
           res.setHeader("Set-Cookie", `sharkbay_session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`);
-          json(res, 200, { ok: true }); return;
+          await json(res, 200, { ok: true }); return;
         }
         const session = auth.authenticate(req.headers.cookie, req.socket.remoteAddress);
         if (req.method === "GET" && url.pathname === "/api/preview") {
@@ -197,7 +213,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
             "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" });
           res.end(result.content); return;
         }
-        if (req.method === "GET" && url.pathname === "/api/capabilities") { json(res, 200, runtimeCapabilities); return; }
+        if (req.method === "GET" && url.pathname === "/api/capabilities") { await json(res, 200, runtimeCapabilities); return; }
         const imagePaste = url.pathname === "/api/terminal/clipboard-image";
         const attachmentPrompt = url.pathname === "/api/terminal/attachment-prompt";
         if (req.method !== "POST" || (!imagePaste && !attachmentPrompt && url.pathname !== "/api/command")) throw new ApplicationError("NOT_FOUND", "Unknown API route", 404);
@@ -232,7 +248,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
             if (!type || !promptImageTypes.includes(type)) throw new ApplicationError("INVALID_CONTENT_TYPE", "Paste a PNG or JPEG image", 415);
             await writeCodexAttachments(controller, sessionId, [{ name: "", type, data: await readBytes(req, maxPromptImageBytes) }]);
           }
-          json(res, 200, { ok: true }); return;
+          await json(res, 200, { ok: true }); return;
         }
         if (!client) throw new ApplicationError("CLIENT_NOT_CONNECTED", "Wait for the runtime connection to recover", 409);
         const input = await body(req) as { requestId?: unknown; method?: unknown; input?: unknown };
@@ -241,7 +257,8 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
         const key = `${session}:${input.requestId}`;
         const encoded = JSON.stringify({ method: input.method, input: input.input });
         const result = await cachedRequest(key, encoded, () => runtime.execute(input.method as string, input.input, client.id));
-        json(res, 200, { ok: true, result } satisfies ApplicationResponse);
+        const taskResponse = input.method === "protocol.listTasks" || input.method === "protocol.getTask" || input.method === "protocol.getTasks";
+        await json(res, 200, { ok: true, result } satisfies ApplicationResponse, taskResponse ? req : undefined);
         return;
       }
       if (req.method !== "GET" && req.method !== "HEAD") throw new ApplicationError("NOT_FOUND", "Not found", 404);
@@ -254,19 +271,10 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
       if (!isPathInside(staticRoot, file) || !(await stat(file)).isFile()) throw new ApplicationError("NOT_FOUND", "Not found", 404);
       const contentType = contentTypes[path.extname(file)];
       if (!contentType) throw new ApplicationError("NOT_FOUND", "Not found", 404);
-      let data = await readFile(file);
+      let data: Buffer = await readFile(file);
       res.setHeader("Cache-Control", /^\/assets\/.+-[\w-]{8}\.[\w]+$/.test(relative) ? "public, max-age=31536000, immutable" : "no-store");
       if (/\.(?:html|js|css|svg)$/.test(file)) {
-        res.setHeader("Vary", "Accept-Encoding");
-        const acceptsGzip = req.headers["accept-encoding"]?.split(",").some((entry) => {
-          const [encoding, ...parameters] = entry.trim().split(";");
-          const quality = parameters.find((parameter) => parameter.trim().startsWith("q="));
-          return encoding === "gzip" && (quality === undefined || Number(quality.trim().slice(2)) > 0);
-        });
-        if (data.length >= 1024 && acceptsGzip) {
-          data = await compress(data);
-          res.setHeader("Content-Encoding", "gzip");
-        }
+        data = await compressResponse(req, res, data);
       }
       res.setHeader("Content-Length", data.length);
       res.writeHead(200, { "Content-Type": contentType, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
@@ -321,6 +329,11 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
   });
   const onEvent = (name: string, payload: unknown) => {
     if (!eventNames.has(name)) return;
+    if (name === applicationEvents.protocolTasksChanged) {
+      // A full project history can exceed the WebSocket queue even on an idle connection.
+      name = "protocol:tasksInvalidated";
+      payload = { repoPath: (payload as { repoPath: string }).repoPath };
+    }
     for (const client of clients.values()) send(client, { type: "event", name, payload });
   };
   runtime.on("event", onEvent);

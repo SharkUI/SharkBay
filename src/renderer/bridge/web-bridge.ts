@@ -1,5 +1,5 @@
 import type { SharkBayBridge } from "../types.js";
-import type { TerminalSession } from "../../shared/types.js";
+import type { TaskSummary, TerminalSession } from "../../shared/types.js";
 import { attachmentPromptForm, maxPromptImageBytes, promptImageTypes, type ApplicationMethod, type ApplicationMethodMap, type AttachmentPromptInput, type RuntimeTerminal, type TerminalFrame } from "../../shared/application-api.js";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected" | "unauthorized";
@@ -66,6 +66,42 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
     if (!response.ok || !result.ok) throw new Error(result.error?.message ?? "Application command failed");
     return result.result;
   }
+  // Terminal titles and the Tasks tab share one request and one snapshot per project.
+  const taskLists = new Map<string, {
+    version?: string;
+    tasks: TaskSummary[];
+    pending?: Promise<TaskSummary[]>;
+    invalidated: boolean;
+  }>();
+  function getTasks({ repoPath }: { repoPath: string }): Promise<TaskSummary[]> {
+    if (!taskLists.has(repoPath)) taskLists.set(repoPath, { tasks: [], invalidated: false });
+    const entry = taskLists.get(repoPath)!;
+    if (entry.pending) return entry.pending;
+    entry.pending = (async () => {
+      const previous = entry.version;
+      do {
+        entry.invalidated = false;
+        const result = await request("protocol.listTasks", { repoPath, version: entry.version });
+        if (result.tasks) entry.tasks = result.tasks;
+        entry.version = result.version;
+        // A watcher notification during a read may describe a newer snapshot.
+      } while (entry.invalidated);
+      if (previous && previous !== entry.version) publish("protocol:tasksChanged", { repoPath, tasks: entry.tasks });
+      return entry.tasks;
+    })().finally(() => {
+      entry.pending = undefined;
+      // A reconnect can invalidate a request that then fails on the previous connection.
+      if (entry.invalidated && connection === "connected") refreshTasks(repoPath);
+    });
+    return entry.pending;
+  }
+  function refreshTasks(repoPath: string) {
+    const entry = taskLists.get(repoPath);
+    if (!entry) return;
+    if (entry.pending) entry.invalidated = true;
+    else void getTasks({ repoPath }).catch(() => {});
+  }
+
   const canControl = (sessionId: string) => connection === "connected" && controlBySession.get(sessionId) === true;
   function setTerminalControl(sessionId: string, controlled: boolean) {
     if (controlBySession.get(sessionId) === controlled) return;
@@ -105,11 +141,16 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
         if (data.type === "hello" && data.clientId) {
           clearTimeout(timeout); clientId = data.clientId; retryDelay = 300;
           setConnection("connected");
+          for (const repoPath of taskLists.keys()) refreshTasks(repoPath);
           void listTerminals().then((result) => { for (const sessionId of attached) attachTerminal(sessionId); publish("terminals", result); }).catch(() => {});
           done(); return;
         }
         if (data.type === "error") { publish("notice", data.message ?? "Terminal operation failed"); return; }
         if (data.type !== "event" || !data.name) return;
+        if (data.name === "protocol:tasksInvalidated") {
+          refreshTasks((data.payload as { repoPath: string }).repoPath);
+          return;
+        }
         if (data.name === "terminal:control") {
           const { sessionId, ownerId } = data.payload as { sessionId: string; ownerId: string | null };
           const controlled = ownerId === clientId;
@@ -260,7 +301,9 @@ export async function createWebBridge(): Promise<SharkBayBridge & { runtime: Web
     targets: { pathExists: (input) => request("targets.pathExists", input) },
     plugins: { list: () => request("plugins.list", undefined), setEnabled: (input) => request("plugins.setEnabled", input) }, diagnostics: { read: () => request("diagnostics.read", undefined) },
     protocol: {
-      getTasks: (input) => request("protocol.getTasks", input), getStatus: (input) => request("protocol.getStatus", input),
+      getTasks, cachedTasks: (repoPath) => taskLists.get(repoPath)?.tasks,
+      getTask: (input) => request("protocol.getTask", input),
+      getStatus: (input) => request("protocol.getStatus", input),
       install: (input) => request("protocol.install", { repoPath: input.repoPath }), enable: (input) => request("protocol.enable", input), uninstall: (input) => request("protocol.uninstall", input),
       resolveIdentity: () => request("protocol.resolveIdentity", undefined), syncNow: (input) => request("protocol.syncNow", input), updateHarness: (input) => request("protocol.updateHarness", input),
       onTasksChanged: (callback) => subscribe("protocol:tasksChanged", callback),

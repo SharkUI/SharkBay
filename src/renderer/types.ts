@@ -667,9 +667,11 @@ export type ProtocolUninstallResult = {
   contextBranchDeleted: boolean;
 };
 
+export type TaskListItem = TaskViewModel | import("../shared/types.js").TaskSummary;
+
 export type TasksChangedEvent = {
   repoPath: string;
-  tasks: TaskViewModel[];
+  tasks: TaskListItem[];
 };
 
 export type SharkBayBridge = {
@@ -778,7 +780,9 @@ export type SharkBayBridge = {
     read?: () => Promise<DiagnosticsSnapshot>;
   };
   protocol?: {
-    getTasks?: (input: { repoPath: string }) => Promise<TaskViewModel[]>;
+    getTasks?: (input: { repoPath: string }) => Promise<TaskListItem[]>;
+    cachedTasks?: (repoPath: string) => TaskListItem[] | undefined;
+    getTask?: (input: { repoPath: string; taskId: string }) => Promise<TaskViewModel | null>;
     getStatus?: (input: { repoPath: string }) => Promise<ProtocolStatus>;
     install?: (input: ProtocolInstallInput) => Promise<ProtocolStatus>;
     enable?: (input: { repoPath: string }) => Promise<ProtocolStatus>;

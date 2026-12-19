@@ -50,6 +50,7 @@ import type {
   ReviewRunUpdatedEvent,
   ScanResult,
   SharkBayBridge,
+  TaskListItem,
   TaskViewModel,
   ProtocolStatus,
   TerminalDataEvent,
@@ -1616,7 +1617,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
     update();
     return () => { subscriptions.forEach((subscription) => subscription.dispose()); };
   }, [spaces]);
-  const cacheTaskTitles = useCallback((repoPath: string, tasks: TaskViewModel[]) => {
+  const cacheTaskTitles = useCallback((repoPath: string, tasks: TaskListItem[]) => {
     setTaskTitlesByProjectPath((current) => ({
       ...current,
       [repoPath]: taskTitlesBySessionId(tasks),
@@ -4100,7 +4101,7 @@ function SessionAgentIcon({ agentId }: { agentId: string }) {
   return <AgentLogoIcon agentId={agentId} size={20} />;
 }
 
-function taskPill(task: TaskViewModel): { label: string; cls: string } {
+function taskPill(task: TaskListItem): { label: string; cls: string } {
   if (task.status === "completed" && task.sync === "failed") return { label: "Sync failed", cls: "phase-blocked" };
   if (task.status === "completed") return { label: "Done", cls: "phase-done" };
   if (task.status === "active") return { label: "Active", cls: "phase-active" };
@@ -4125,17 +4126,38 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
   onArtifactTask: (agent: AgentCli, artifact: NonNullable<TerminalCreateInput["artifact"]>) => Promise<void>;
 }) {
   const repoPath = localPathFromCandidate(candidate);
-  const [tasks, setTasks] = useState<TaskViewModel[]>([]);
+  const [tasks, setTasks] = useState<TaskListItem[]>([]);
   const [status, setStatus] = useState<ProtocolStatus | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [reviewMenu, setReviewMenu] = useState<{ taskId: string; x: number; y: number; withOpen: boolean } | null>(null);
   const reviewMenuRef = useRef<HTMLDivElement | null>(null);
   const [busyAction, setBusyAction] = useState<"install" | "harness" | null>(null);
   const customizedHarnessFiles = status?.harnessUpdate.files.filter((file) => file.reason === "changed") ?? [];
-  const selected = useMemo(
+  const selectedRow = useMemo(
     () => selectedTaskId ? tasks.find((task) => task.taskId === selectedTaskId) ?? null : null,
     [selectedTaskId, tasks],
   );
+  const [loaded, setLoaded] = useState<{ revision: string; task: TaskViewModel } | null>(null);
+  const revision = selectedRow && "revision" in selectedRow ? selectedRow.revision : undefined;
+  const selected = selectedRow && "rawMarkdown" in selectedRow ? selectedRow
+    : loaded && loaded.task.taskId === selectedTaskId && loaded.revision === revision ? loaded.task : null;
+
+  useEffect(() => {
+    if (!active || !repoPath || !selectedTaskId || !revision || selected) return;
+    const getTask = getBridge().protocol?.getTask;
+    if (!getTask) return;
+    let cancelled = false;
+    void getTask({ repoPath, taskId: selectedTaskId }).then((task) => {
+      if (cancelled) return;
+      if (task) setLoaded({ revision, task });
+      else setSelectedTaskId(null);
+    }).catch((error) => {
+      if (cancelled) return;
+      setSelectedTaskId(null);
+      setToast({ tone: "error", message: asMessage(error) });
+    });
+    return () => { cancelled = true; };
+  }, [active, repoPath, selectedTaskId, revision, selected, setToast]);
 
   useEffect(() => {
     if (!active || !repoPath) return;
@@ -4172,6 +4194,8 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
       }
     }
 
+    const cached = protocol?.cachedTasks?.(activeRepoPath);
+    if (cached) setTasks(cached);
     void refresh(true);
     const cleanupRefresh = startVisibleRefreshInterval(() => void refresh(false), taskDetailRefreshIntervalMs);
     const unsubscribe = protocol?.onTasksChanged?.((event) => {
@@ -4240,7 +4264,7 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
     return () => { document.removeEventListener("mousedown", dismiss); document.removeEventListener("keydown", escape); };
   }, [reviewMenu]);
 
-  async function launchReview(task: TaskViewModel, agent: AgentCli) {
+  async function launchReview(task: TaskListItem, agent: AgentCli) {
     setReviewMenu(null);
     const review = { taskId: task.taskId, status: task.status, sourcePath: task.sourcePath, agentLabel: task.agent };
     try {
@@ -4250,7 +4274,7 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
     }
   }
 
-  async function launchArtifact(task: TaskViewModel, agent: AgentCli) {
+  async function launchArtifact(task: TaskListItem, agent: AgentCli) {
     setReviewMenu(null);
     const artifact = { taskId: task.taskId, status: task.status, sourcePath: task.sourcePath, agentLabel: task.agent };
     try {
@@ -4262,10 +4286,10 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
 
   if (!repoPath) return <EmptyState title="Task Protocol unavailable" body="Task Protocol is available for local projects." />;
 
-  if (selected) {
-    const pill = taskPill(selected);
-    const commits = taskDetailCommits(selected);
-    const inferredAgentId = inferAgentSessionRestoreAgent(selected.agent);
+  if (selectedRow) {
+    const pill = taskPill(selectedRow);
+    const commits = selected ? taskDetailCommits(selected) : [];
+    const inferredAgentId = inferAgentSessionRestoreAgent(selectedRow.agent);
     const detailDefaultAgent = inferredAgentId ? agentClis.find((agent) => agent.id === inferredAgentId) : undefined;
     return (
       <div className="mock-task-detail task-detail-page">
@@ -4274,13 +4298,13 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 12L6 8l4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
           </button>
           <span className="task-avatar task-detail-avatar">
-            {selected.owner.avatarUrl ? <CachedAvatar url={selected.owner.avatarUrl} /> : selected.owner.githubLogin.slice(0, 2).toUpperCase()}
+            {selectedRow.owner.avatarUrl ? <CachedAvatar url={selectedRow.owner.avatarUrl} /> : selectedRow.owner.githubLogin.slice(0, 2).toUpperCase()}
           </span>
           <div className="task-detail-title">
-            <h3>{selected.title}</h3>
+            <h3>{selectedRow.title}</h3>
           </div>
         </div>
-        <div className="task-detail-scroll">
+        {!selected ? <p role="status" className="summary-text">Loading task…</p> : <div className="task-detail-scroll">
           <TaskDetailSummarySection
             summary={selected.summary}
             showActions={Boolean(status?.installed) && agentClis.length > 0}
@@ -4324,7 +4348,7 @@ function TasksDetailTab({ active, agentClis, candidate, detail, setToast, onOpen
               <pre className="task-detail-pre">{selected.rawMarkdown}</pre>
             </details>
           </section>
-        </div>
+        </div>}
       </div>
     );
   }
@@ -4702,7 +4726,7 @@ function TaskDetailReviewsSection({ value, onOpenReview }: { value?: string; onO
   );
 }
 
-function taskRestoreCommand(task: TaskViewModel, status: ProtocolStatus | null, agentClis: AgentCli[]): AgentSessionRestoreCommand | null {
+function taskRestoreCommand(task: TaskListItem, status: ProtocolStatus | null, agentClis: AgentCli[]): AgentSessionRestoreCommand | null {
   if (!status?.githubUserId || !status.machineId) return null;
   if (task.owner.githubUserId !== status.githubUserId) return null;
   if (task.machine !== status.machineId) return null;

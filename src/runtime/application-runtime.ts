@@ -208,6 +208,8 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       },
       "diagnostics.read": () => this.core.readDiagnostics(),
       "protocol.getTasks": async (input) => this.tasks.getTasks(await resolveRepo(input.repoPath)),
+      "protocol.listTasks": async (input) => this.tasks.listTasks(await resolveRepo(input.repoPath), input.version),
+      "protocol.getTask": async (input) => (await this.tasks.getTasks(await resolveRepo(input.repoPath))).find((task) => task.taskId === input.taskId) ?? null,
       "protocol.getStatus": async (input) => {
         const repoPath = await resolveRepo(input.repoPath);
         const status = await this.tasks.getStatus(repoPath);

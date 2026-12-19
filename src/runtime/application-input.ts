@@ -49,6 +49,8 @@ export const applicationInputRules: Record<ApplicationMethod, Rule> = {
   "plugins.list": {}, "plugins.setEnabled": { required: ["pluginId", "enabled"], strings: ["pluginId"], booleans: ["enabled"] },
   "diagnostics.read": {},
   "protocol.getTasks": repo, "protocol.getStatus": repo, "protocol.install": repo, "protocol.enable": repo,
+  "protocol.listTasks": { ...repo, strings: ["repoPath", "version"] },
+  "protocol.getTask": { required: ["repoPath", "taskId"], strings: ["repoPath", "taskId"] },
   "protocol.uninstall": { ...repo, booleans: ["cleanTeamContext"] }, "protocol.resolveIdentity": {}, "protocol.syncNow": repo, "protocol.updateHarness": repo,
   "hooks.getSessions": repo,
   "usage.getSummary": { numbers: ["periodDays"] },

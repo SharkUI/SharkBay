@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { loadRuntimeConfig } from "../main/config.js";
 import { githubRepoFromRemote, readOriginUrls } from "../main/git.js";
 import { resolveRepoPath } from "../main/path-safety.js";
@@ -5,7 +6,7 @@ import { checkRepoPermission, ensureLocalExclude, getHarnessUpdateStatus, getLoc
 import { deleteTeamContextBranch, TeamworkSync } from "../main/teamwork-sync.js";
 import { scanTasks, watchTasks } from "../main/tasks.js";
 import { applicationEvents as channels } from "../shared/application-events.js";
-import type { RuntimePaths, ProtocolStatus, TasksChangedEvent } from "../shared/types.js";
+import type { RuntimePaths, ProtocolStatus, TasksChangedEvent, TaskSummary } from "../shared/types.js";
 
 const ORIGIN_POLL_MS = 10_000;
 const SYNC_INTERVAL_MS = 60_000;
@@ -244,6 +245,18 @@ export function createTaskRuntime(emit: (channel: string, payload: unknown) => v
     trackProject,
     stopProject,
     getTasks,
+    async listTasks(repoPath: string, knownVersion?: string) {
+      const records = await getTasks(repoPath);
+      const tasks = records.map((task): TaskSummary => {
+        const { taskId, taskTag, title, status, sync, owner, agent, sessionId, machine, createdAt, sourcePath } = task;
+        // Local review and artifact sections can change independently of the winning Markdown record.
+        const revision = createHash("sha256").update(task.rawMarkdown)
+          .update(JSON.stringify([sourcePath, task.artifacts, task.reviews])).digest("base64url");
+        return { taskId, taskTag, title, status, sync, owner, agent, sessionId, machine, createdAt, sourcePath, revision };
+      });
+      const version = createHash("sha256").update(JSON.stringify(tasks)).digest("base64url");
+      return version === knownVersion ? { version } : { version, tasks };
+    },
     getStatus: getProtocolStatus,
     install: installProtocol,
     async prepareForAgentLaunch(repoPath: string) {

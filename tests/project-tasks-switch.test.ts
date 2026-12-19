@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectCandidate, ProtocolStatus, TaskViewModel, TasksChangedEvent } from "../src/shared/types.js";
+import type { ProjectCandidate, ProtocolStatus, TaskViewModel, TaskSummary } from "../src/shared/types.js";
+import type { TaskListItem, TasksChangedEvent } from "../src/renderer/types.js";
 
 const source = ts.createSourceFile("App.tsx", readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ["ProjectDetailPane", "TasksDetailTab", "localPathFromCandidate", "localPathFromProjectUri", "taskPill"];
@@ -29,7 +30,9 @@ function deferred<T>() {
 function fixture() {
   const listeners = new Set<(event: TasksChangedEvent) => void>();
   const api = {
-    getTasks: vi.fn(async ({ repoPath }: { repoPath: string }) => [task(repoPath)]),
+    getTasks: vi.fn(async ({ repoPath }: { repoPath: string }): Promise<TaskListItem[]> => [task(repoPath)]),
+    getTask: vi.fn(async ({ repoPath, taskId }: { repoPath: string; taskId: string }) => ({ ...task(repoPath), taskId })),
+    cachedTasks: vi.fn((_repoPath: string): TaskSummary[] | undefined => undefined),
     getStatus: vi.fn(async (): Promise<Pick<ProtocolStatus, "installed" | "harnessUpdate" | "autoInstallDisabled"> & { lastError?: string }> =>
       ({ installed: false, harnessUpdate: { required: false, files: [] } })),
     onTasksChanged: (callback: (event: TasksChangedEvent) => void) => { listeners.add(callback); return () => { listeners.delete(callback); }; },
@@ -60,6 +63,32 @@ function fixture() {
 }
 
 describe("project Tasks identity", () => {
+  it("shows cached web rows, fetches only the open record and ignores stale details", async () => {
+    const f = fixture();
+    const row: TaskSummary = { taskId: "A", taskTag: "A1B2C3", title: "Cached A", status: "active", sync: "local",
+      owner: { githubLogin: "fixture" }, sourcePath: "a.md", revision: "1" };
+    f.api.cachedTasks.mockImplementation((repoPath) => repoPath === "/A" ? [row] : undefined);
+    f.api.getTasks.mockReturnValueOnce(new Promise(() => {}));
+    await f.render("A"); await f.selectTasks();
+    expect(f.titles()).toEqual(["Cached A"]);
+    expect(f.api.getTask).not.toHaveBeenCalled();
+    const pending = deferred<TaskViewModel>();
+    f.api.getTask.mockReturnValueOnce(pending.promise);
+    await act(async () => tree.root.findByProps({ className: "queue-item" }).props.onClick());
+    expect(f.api.getTask).toHaveBeenCalledWith({ repoPath: "/A", taskId: "A" });
+    f.api.getTask.mockResolvedValueOnce({ ...task("New"), taskId: "A", rawMarkdown: "new record" });
+    await act(async () => { for (const cb of f.listeners) cb({ repoPath: "/A", tasks: [{ ...row, revision: "2" }] }); });
+    await act(async () => { pending.resolve({ ...task("Old"), taskId: "A", rawMarkdown: "old record" }); });
+    expect(tree.root.findByType("pre").children).toEqual(["new record"]);
+    expect(f.api.getTask).toHaveBeenCalledTimes(2);
+    f.api.getTask.mockRejectedValueOnce(new Error("Detail unavailable"));
+    await act(async () => { for (const cb of f.listeners) cb({ repoPath: "/A", tasks: [{ ...row, revision: "3" }] }); });
+    expect(f.titles()).toEqual(["Cached A"]);
+    expect(f.setToast).toHaveBeenCalledWith({ tone: "error", message: "Detail unavailable" });
+    await f.render("B");
+    expect(f.titles()).toEqual(["/B"]);
+  });
+
   it("shows the team sync blocker alongside usable local tasks", async () => {
     const f = fixture();
     const reason = "Team sync needs write access to the GitHub repository on origin.";
