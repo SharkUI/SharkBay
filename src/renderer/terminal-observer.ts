@@ -1,7 +1,7 @@
 import type { Terminal } from "@xterm/xterm";
 import { xtermMouse } from "../shared/xterm-mouse";
 
-export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, linuxWebCodex: boolean) {
+export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, localCodexMouse: boolean) {
   const mouse = xtermMouse(terminal);
   let protocol = mouse.activeProtocol;
   let observing = false;
@@ -12,7 +12,7 @@ export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, 
   let historyPixels = 0;
 
   function suppressMouse() {
-    if ((!observing && !linuxWebCodex) || mouse.activeProtocol === "NONE") return;
+    if ((!observing && !localCodexMouse) || mouse.activeProtocol === "NONE") return;
     suppressing = true;
     mouse.activeProtocol = "NONE";
     suppressing = false;
@@ -22,7 +22,7 @@ export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, 
     if (suppressing) return;
     protocol = mouse.activeProtocol;
     // Let xterm finish notifying its renderer about the application mode first.
-    if (observing || linuxWebCodex) queueMicrotask(suppressMouse);
+    if (observing || localCodexMouse) queueMicrotask(suppressMouse);
   });
   suppressMouse();
 
@@ -47,7 +47,7 @@ export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, 
   }
 
   function onWheel(event: WheelEvent) {
-    if (!observing && linuxWebCodex && terminal.buffer.active.type === "alternate") {
+    if (!observing && localCodexMouse && terminal.buffer.active.type === "alternate") {
       // Codex owns full-screen history. Don't let xterm turn the wheel into input-history arrows.
       event.stopPropagation();
       if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -105,7 +105,7 @@ export function bindTerminalObserver(terminal: Terminal, viewport: HTMLElement, 
       } else {
         viewport.scrollTop = 0;
         viewport.scrollLeft = 0;
-        if (!linuxWebCodex) mouse.activeProtocol = protocol;
+        if (!localCodexMouse) mouse.activeProtocol = protocol;
       }
     },
     dispose() {

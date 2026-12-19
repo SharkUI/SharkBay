@@ -126,7 +126,7 @@ try {
   })()`), "wheel reveals last row");
   await wheel(-1800);
   await until(() => browserCdp.evaluate(`document.querySelector("${observerViewport}").scrollTop === 0`), "wheel returns to top");
-  const mouse = (type, x, buttons) => browserCdp.send("Input.dispatchMouseEvent", {type, x, y:display.y, button:type === "mouseMoved" ? "none" : "left", buttons, clickCount:1});
+  const mouse = (type, x, buttons, y = display.y) => browserCdp.send("Input.dispatchMouseEvent", {type, x, y, button:type === "mouseMoved" ? "none" : "left", buttons, clickCount:1});
   await mouse("mousePressed", display.x, 1);
   await mouse("mouseMoved", display.x + 150, 1);
   await mouse("mouseReleased", display.x + 150, 0);
@@ -254,7 +254,7 @@ try {
   const codex = await browserCdp.evaluate(`window.sharkBay.terminal.create({ ...${fixtureInput}, agentId: "codex" })`);
   await until(async () => await tabCount(browserCdp) === 2, "Codex fixture tab");
   await browserCdp.evaluate('document.querySelectorAll(".terminal-tab-main")[1].click()');
-  const fullScreen = "stty -echo; printf '\\033[?1049h\\033[?1003h\\033[?1006h\\033[?2004h\\033[2J\\033[1;1HCODEX_SELECTION'; read -r fixture\r";
+  const fullScreen = "stty -echo; printf '\\033[?1049h\\033[?1003h\\033[?1006h\\033[?2004h\\033[2J\\033[1;1HCODEX_SELECTION\\r\\n  中文  123\\r\\n\\r\\nEND 尾行'; read -r fixture\r";
   await browserCdp.evaluate(`window.sharkBay.terminal.input(${JSON.stringify({sessionId:codex.id, data:fullScreen})})`);
   await until(() => browserCdp.evaluate(hasRow("CODEX_SELECTION")), "Codex fixture screen");
   await browserCdp.evaluate(`window.copies = [];
@@ -287,6 +287,38 @@ try {
   })()`);
   assert.deepEqual(gestures, { copy:true, paste:true, text:"CODEX_SELECTION", sent:["\x1b[200~CODEX_SELECTION\x1b[201~", "\x03", "\x1b[5~", "\x1b[6~"] });
   console.log("UI_CHECK Linux Codex auto-copy on release, paste, interrupt and wheel paging");
+  await browserCdp.evaluate("window.__beforeReload = true");
+  await browserCdp.send("Emulation.setUserAgentOverride", { userAgent: await browserCdp.evaluate("navigator.userAgent"), platform: "MacIntel" });
+  await browserCdp.send("Page.reload");
+  await until(() => browserCdp.evaluate('!window.__beforeReload && navigator.platform === "MacIntel" && !!window.sharkBay?.runtime && document.querySelectorAll(".terminal-tab-main").length === 2'), "Mac tabs restored");
+  const macCodex = await browserCdp.evaluate(`window.sharkBay.terminal.create({ ...${fixtureInput}, agentId: "codex" })`);
+  await until(async () => await tabCount(browserCdp) === 3, "Mac Codex fixture tab");
+  await browserCdp.evaluate('document.querySelectorAll(".terminal-tab-main")[2].click()');
+  await browserCdp.evaluate(`window.sharkBay.terminal.input(${JSON.stringify({sessionId:macCodex.id, data:fullScreen})})`);
+  await until(() => browserCdp.evaluate(hasRow("END 尾行")), "Mac Codex screen");
+  const lastY = await browserCdp.evaluate(`(() => {
+    window.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    document.execCommand = command => {
+      if (command !== "copy") return false;
+      const field = document.activeElement;
+      window.copies.push(field.value.slice(field.selectionStart, field.selectionEnd));
+      return true;
+    };
+    const row = document.querySelector(".xterm-surface.is-active .xterm-rows").children[3].getBoundingClientRect();
+    return row.top + row.height / 2;
+  })()`);
+  await mouse("mousePressed", display.x, 1);
+  await mouse("mouseMoved", display.x + 150, 1, lastY);
+  await mouse("mouseReleased", display.x + 150, 0, lastY);
+  const selection = "CODEX_SELECTION\n  中文  123\n\nEND 尾行";
+  assert.deepEqual(await browserCdp.evaluate("window.copies"), [selection]);
+  assert.equal(await browserCdp.evaluate(`(() => {
+    const data = new DataTransfer();
+    document.activeElement.dispatchEvent(new ClipboardEvent("copy", { clipboardData:data, bubbles:true, cancelable:true }));
+    return data.getData("text/plain");
+  })()`), selection);
+  console.log("UI_CHECK Mac Codex automatic and manual copy match the multiline selection");
   browserCdp.close(); browserCdp = undefined; browser.process.kill("SIGKILL"); await Promise.race([browser.exit, new Promise((resolve) => setTimeout(resolve, 3000))]);
   console.log("UI_CHECK browser can input after desktop termination");
   await client.call("stop"); const [code] = await backendExit; assert.equal(code, 0);
