@@ -12,14 +12,14 @@ agent: Codex GPT-6
 sessionId: 01a288ca-a901-79c2-a16e-de60424d9ed0
 branch: main
 createdAt: 2026-12-18T12:04:37Z
-updatedAt: 2026-12-19T08:32:18Z
-completedAt: 2026-12-19T08:32:18Z
+updatedAt: 2026-12-19T08:39:45Z
+completedAt: 2026-12-19T08:39:45Z
 commits:
   - 8cc9f33deb884432d763464adbd02322c2bd1ac8
 ---
 
 ## Summary
-已修复 WebUI Tasks 全量传输和大事件导致的延迟及断连，按项目缓存版本化摘要列表，按需获取详情，压缩任务响应，WebSocket 仅推送变更通知。已部署至 103 并单独提交到本地 main。
+已修复 WebUI Tasks 全量传输和大事件导致的延迟及断连，按项目缓存版本化摘要列表，按需获取详情，压缩任务响应，WebSocket 仅推送变更通知。已部署至 103 并推送至 origin/main。
 
 ## Files
 - .sharkbay/tasks/K6T9Q3-u3960864-m81ae10-diagnose-webui-tasks-delay.md
@@ -55,6 +55,7 @@ commits:
 - 验证正式地址、项目切换和真实同步通知，清理本地临时构建，保留 103 的安装包、旧版目录与备份。
 - 用户要求本地提交。核对 K6T9Q3-u3960864-m81ae10 和 N4Q7C2-u3960864-m81ae10，按 Tasks 已部署版本单独暂存列表、详情、压缩、测试与文档改动。
 - 在共享的 App.tsx 和 current-facts.md 中仅暂存 Tasks 改动，连同相关实现与回归共 13 个文件提交为 8cc9f33。
+- 用户授权推送。已核对 K6T9Q3-u3960864-m81ae10 与 N4Q7C2-u3960864-m81ae10，准备将本地两笔提交一起推送到 origin/main。
 
 ## Verification
 - 103 本机 447 条任务 3,909,162 B，接口约 90 ms。局域网直连首包 106 ms，下载 16,921 ms，解析 18 ms，无压缩。285 条响应 2,788,671 B，103 本机合计 43 ms。四个可见项目均已测量，第五个配置项未出现在界面，接口拒绝读取。
@@ -70,8 +71,10 @@ commits:
 - Chrome 访问正式 103，加载 main-Bx8Kzca3.js。448 行 gzip 47,789 B，点击到行节点 254 ms、双帧 430 ms，打开详情 106 ms，缓存重访 10 ms、双帧 207 ms，版本未变仅传输 348 B。289 行 gzip 30,509 B、双帧 209 ms。连接保持正常，测试屏蔽终端连接操作。
 - 正式服务收到 448 条项目的真实同步通知，仅 107 B，WS 仍处于 OPEN，后续摘要列表读取与条件查询均正常。git diff --check 通过，差异摘要与构建前一致。
 - 提交前 Node 22 三套类型检查与 715 项单测通过。git diff --cached --check 通过，5b18642 到 8cc9f33 的二进制补丁摘要与 103 的 Tasks 部署基线完全一致。
+- git push 完成，git ls-remote 确认远端 main 与本地均为 173d8cf，包含 8cc9f33。工作区干净。
 
 ## Notes
 - 103 沿用 1.0.1 工作区构建。备份位于 ~/.sharkbay/install/tasks-K6T9Q3/，桌面 App 未替换，未新增提交或发布。
 - 线上测量来自本机 Chrome，未操作用户 Ubuntu。已打开页面需刷新加载新版。
 - 后续已完成本地提交，未推送。
+- 已将 8cc9f33 推送至 SharkUI/SharkBay 的 main。
