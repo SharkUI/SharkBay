@@ -12,12 +12,14 @@ agent: Codex GPT-6
 sessionId: 01a288ca-a901-79c2-a16e-de60424d9ed0
 branch: main
 createdAt: 2026-12-19T09:48:49Z
-updatedAt: 2026-12-21T03:42:54Z
-completedAt: 2026-12-21T03:42:54Z
+updatedAt: 2026-12-21T03:47:09Z
+completedAt: 2026-12-21T03:47:09Z
+commits:
+  - 2e4a1d668ded3cbf4192db563348be27cc806a65
 ---
 
 ## Summary
-WebUI 标题将跨项目汇总的状态点放在 SharkBay 文字后面，红、蓝、绿优先级和 favicon 保持不变。后置版本已在本地 Chrome 验证，103 仍为此前的前置版本。
+WebUI 在 SharkBay 文字后显示红、蓝、绿汇总状态点，使用圆形 SharkBay favicon。已热更新到 103，验证后提交并推送至 origin/main。
 
 ## Files
 - .sharkbay/tasks/T8B5Q3-u3960864-m81ae10-webui-tab-status.md
@@ -28,6 +30,8 @@ WebUI 标题将跨项目汇总的状态点放在 SharkBay 文字后面，红、�
 - tests/renderer-workflow.test.ts
 - 103 的 ~/.sharkbay/install/webui-T8B5Q3/（入口备份、校验清单和部署文件）
 - 103 当前 Runtime 的 dist/renderer/index.html、assets/main-BSl5yE9t.js 和 assets/shark-DRFE9LSb.png
+- 103 的 ~/.sharkbay/install/webui-T8B5Q3-suffix/（前置版入口备份、校验清单和后置版部署文件）
+- 103 当前 Runtime 的 dist/renderer/assets/main-Cs1HBkTz.js
 
 ## Work
 - 复核 O7S4K2-u3960864-m81ae10、I6P8Q3-u3960864-m81ae10 和 M9R2QK-u3960864-m81ae10，使用 CodeGraph 定位 Agent 终端、项目状态和 Island 的数据流。沿用现有状态证据，保持桌面窗口标题。
@@ -40,6 +44,9 @@ WebUI 标题将跨项目汇总的状态点放在 SharkBay 文字后面，红、�
 - 在 103 备份入口和摘要清单，先校验新 JS 和 PNG，再原子替换 index.html。旧资源保留，未重启 Runtime。
 - 用户要求把状态点移至 SharkBay 文字之后。核对同步记录 T8B5Q3-u3960864-m81ae10，CodeGraph 暂未收录 webUiTitle，定点确认标题拼接位置和对应测试。仅改顺序，保留原颜色优先级和图标。
 - 更新标题拼接顺序、三色用例和当前行为文档，空闲时仍只显示 SharkBay。
+- 用户要求先部署后置版再提交并推送。复核 T8B5Q3-u3960864-m81ae10 与 N4Q7C2-u3960864-m81ae10。工作区仅有本任务五个文件，计划按已验证的同一份差异热更新 103 并推送 main。
+- 已将当前工作区在隔离目录重建，核实与旧版仅入口和 JS 发生变更。103 保留旧资源，备份入口后发布 main-Cs1HBkTz.js，并原子切换页面。
+- 验证正式地址及后台标签后，提交本任务的 5 个文件并将 2e4a1d6 推送至 SharkUI/SharkBay 的 main。
 
 ## Verification
 - Vite 已解析图标为独立 PNG，沿用带哈希的相对资源路径。
@@ -52,9 +59,12 @@ WebUI 标题将跨项目汇总的状态点放在 SharkBay 文字后面，红、�
 - 在本地隔离 Runtime 中全页面拦截导致测试连接关闭。改为保留同版入口，直接从 103 加载全部静态资源，Chrome 后台标签正确切换 🔵 → 🔴 → 🔵 → 🟢，关闭最后会话恢复 SharkBay。未拦截的本地构建复测也通过。
 - 切换前后 Runtime PID 18285 与 3 个终端 PID 一致。git diff --check 正常，源代码补丁摘要未变。
 - 先更新断言并确认旧实现输出 🟢 SharkBay 导致失败。修改后 114 项定向测试、Vite 构建、git diff --check 通过。隔离 Chrome 后台标签页实测 SharkBay 🔴、SharkBay 🔵、SharkBay 🟢，关闭最后一个终端后为 SharkBay，原图标内容一致。
+- Node 22 三套类型检查、95 文件 716 项单测、git diff --check 均通过。后置版与本地已验证构建匹配。切换前后 Runtime PID 18285 与本次在用的两个终端 PID 一致。
+- 103 LAN 的 5 个静态文件与部署构建完全一致。Chrome 正式地址连接和 favicon 正常，隔离终端使用 103 的静态资源验证后台 SharkBay 🔴、SharkBay 🔵、SharkBay 🟢 和关闭后的无点标题。提交补丁摘要与部署时相同，git ls-remote 确认远端 main 为 2e4a1d6，工作区干净。
 
 ## Notes
 - 仅修改 WebUI 显示，使用隔离的 Chrome 和本地测试环境。
 - 标题将 App 的黄色等待与红色失败合并为需处理，未改 App 或 Island 现有映射。本地完成，未部署、未提交。
 - 103 备份位于 ~/.sharkbay/install/webui-T8B5Q3/。已打开页面刷新后生效，未提交或推送源码。
 - 本轮只完成本地顺序调整，未再次部署或提交。
+- 后置版热更新备份保留在 103 的 ~/.sharkbay/install/webui-T8B5Q3-suffix/。已打开的页面刷新生效。
