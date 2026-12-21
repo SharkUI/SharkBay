@@ -38,15 +38,11 @@ describe("renderer workflow contracts", () => {
     expect(projectActivityForCandidate(candidate, {})).toBeNull();
   });
 
-  it("shows the most urgent agent state in the WebUI title", () => {
+  it("shows one marker per agent in the WebUI title, with attention first", () => {
     expect(webUiTitle([])).toBe("SharkBay");
-    expect(webUiTitle(["idle", "unknown", "unverifiable", "interrupted"])).toBe("SharkBay");
-    expect(webUiTitle(["done", "idle"])).toBe("SharkBay 🟢");
-    expect(webUiTitle(["done", "working"])).toBe("SharkBay 🔵");
-    expect(webUiTitle(["monitoring", "done"])).toBe("SharkBay 🔵");
-    for (const state of ["waiting", "blocked", "failed"] as const) {
-      expect(webUiTitle(["working", state, "done"])).toBe("SharkBay 🔴");
-    }
+    expect(webUiTitle(["idle", "unknown", "unverifiable", "interrupted"])).toBe("SharkBay ····");
+    expect(webUiTitle(["done", "working", "blocked", "idle", "monitoring"])).toBe("SharkBay ▣▪▪▫·");
+    expect(webUiTitle(["working", "waiting", "failed", "working", "done", "done"])).toBe("SharkBay ▣▣▪▪▫▫");
   });
 
   it("prefers local service URLs and keeps them over later documentation links", () => {

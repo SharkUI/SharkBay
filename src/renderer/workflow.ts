@@ -41,11 +41,11 @@ export function projectActivityForCandidate(
   return statesByProjectId[candidate.id] ?? statesByProjectId[candidate.uri] ?? null;
 }
 
-export function webUiTitle(states: WorkflowProjectActivityState[]): string {
-  const top = states.reduce<WorkflowProjectActivityState>((current, next) =>
-    AGENT_STATUS_RANK[next] > AGENT_STATUS_RANK[current] ? next : current, "unknown");
-  const dot = { red: "🔴", yellow: "🔴", blue: "🔵", green: "🟢", gray: "" }[AGENT_STATUS_TONE[top]];
-  return dot ? `SharkBay ${dot}` : "SharkBay";
+export function webUiTitle(states: readonly WorkflowProjectActivityState[]): string {
+  const markers = { red: "▣", yellow: "▣", blue: "▪", green: "▫", gray: "·" };
+  const suffix = [...states].sort((a, b) => AGENT_STATUS_RANK[b] - AGENT_STATUS_RANK[a])
+    .map(state => markers[AGENT_STATUS_TONE[state]]).join("");
+  return suffix ? `SharkBay ${suffix}` : "SharkBay";
 }
 
 export function firstHttpUrl(data: string): string | null {

@@ -1834,8 +1834,10 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
       void openBrowserTab(target.projectId, target.uri, target.projectName, target.displayPath, url);
     });
   }, []);
+  const runtime = getBridge().runtime;
+  const terminalConnected = !runtime || runtime.connection() === "connected";
   useEffect(() => {
-    const tabs: Array<{ sessionId: string; title: string; projectName: string; agentId?: string; state: string; unread: boolean; lastPrompt?: string; hookSessionId?: string }> = [];
+    const tabs: Array<{ sessionId: string; title: string; projectName: string; agentId?: string; state: ProjectActivityState; unread: boolean; lastPrompt?: string; hookSessionId?: string }> = [];
     for (const space of Object.values(spaces)) {
       for (const tab of space.tabs) {
         if (tab.kind === "terminal" && tab.session.agentId) {
@@ -1846,8 +1848,12 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
         }
       }
     }
+    if (runtime?.host === "web") {
+      const title = webUiTitle(terminalConnected ? tabs.map(tab => tab.state) : []);
+      if (document.title !== title) document.title = title;
+    }
     getBridge().dock?.syncIslandTabs?.(tabs);
-  }, [spaces, hookStateByTerminalId, hookSnapshotByTerminalId, acknowledgedTerminalTurns]);
+  }, [spaces, hookStateByTerminalId, hookSnapshotByTerminalId, acknowledgedTerminalTurns, runtime, terminalConnected]);
   // Forward main-window keyboard activity so the island can auto-collapse an
   // auto-expanded panel while the user is typing (throttled to ~2/sec).
   useEffect(() => {
@@ -2563,13 +2569,6 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
   const selectedActiveTerminal = selectedSpace?.tabs.find(
     (tab): tab is TerminalShellTab => tab.kind === "terminal" && tab.session.id === selectedSpace.activeId && tab.session.status === "running",
   ) ?? null;
-  const runtime = getBridge().runtime;
-  const terminalConnected = !runtime || runtime.connection() === "connected";
-  useEffect(() => {
-    if (runtime?.host !== "web") return;
-    const title = webUiTitle(terminalConnected ? Object.values(terminalActivityByTerminalId) : []);
-    if (document.title !== title) document.title = title;
-  }, [runtime, terminalConnected, terminalActivityByTerminalId]);
   const terminalReadOnly = Boolean(selectedActiveTerminal && runtime && !runtime.canControl(selectedActiveTerminal.session.id));
   const canTakeControl = selectedActiveTerminal && runtime && terminalConnected && terminalReadOnly
     && (runtime.canTakeControl?.(selectedActiveTerminal.session.id) ?? true);
