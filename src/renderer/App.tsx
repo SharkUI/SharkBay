@@ -72,6 +72,7 @@ import {
   shouldKeepCurrentServiceUrl,
   projectActivityForCandidate,
   validTerminalResizeDimensions,
+  webUiTitle,
 } from "./workflow";
 import type { WorkflowProjectActivityState } from "./workflow";
 import {
@@ -2564,6 +2565,11 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
   ) ?? null;
   const runtime = getBridge().runtime;
   const terminalConnected = !runtime || runtime.connection() === "connected";
+  useEffect(() => {
+    if (runtime?.host !== "web") return;
+    const title = webUiTitle(terminalConnected ? Object.values(terminalActivityByTerminalId) : []);
+    if (document.title !== title) document.title = title;
+  }, [runtime, terminalConnected, terminalActivityByTerminalId]);
   const terminalReadOnly = Boolean(selectedActiveTerminal && runtime && !runtime.canControl(selectedActiveTerminal.session.id));
   const canTakeControl = selectedActiveTerminal && runtime && terminalConnected && terminalReadOnly
     && (runtime.canTakeControl?.(selectedActiveTerminal.session.id) ?? true);

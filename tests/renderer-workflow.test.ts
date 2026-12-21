@@ -7,6 +7,7 @@ import {
   shouldKeepCurrentServiceUrl,
   projectActivityForCandidate,
   validTerminalResizeDimensions,
+  webUiTitle,
 } from "../src/renderer/workflow.js";
 
 describe("renderer workflow contracts", () => {
@@ -35,6 +36,17 @@ describe("renderer workflow contracts", () => {
     const candidate = { id: "local:/workspace/App", uri: "local:/workspace/App" };
     expect(projectActivityForCandidate(candidate, { "local:/workspace/App": "working" })).toBe("working");
     expect(projectActivityForCandidate(candidate, {})).toBeNull();
+  });
+
+  it("shows the most urgent agent state in the WebUI title", () => {
+    expect(webUiTitle([])).toBe("SharkBay");
+    expect(webUiTitle(["idle", "unknown", "unverifiable", "interrupted"])).toBe("SharkBay");
+    expect(webUiTitle(["done", "idle"])).toBe("SharkBay 🟢");
+    expect(webUiTitle(["done", "working"])).toBe("SharkBay 🔵");
+    expect(webUiTitle(["monitoring", "done"])).toBe("SharkBay 🔵");
+    for (const state of ["waiting", "blocked", "failed"] as const) {
+      expect(webUiTitle(["working", state, "done"])).toBe("SharkBay 🔴");
+    }
   });
 
   it("prefers local service URLs and keeps them over later documentation links", () => {

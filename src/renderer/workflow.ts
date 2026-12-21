@@ -1,3 +1,5 @@
+import { AGENT_STATUS_RANK, AGENT_STATUS_TONE } from "../shared/agent-status.js";
+
 export type WorkflowProjectCandidate = {
   id: string;
   uri: string;
@@ -37,6 +39,13 @@ export function projectActivityForCandidate(
   statesByProjectId: Record<string, WorkflowProjectActivityState>,
 ): WorkflowProjectActivityState | null {
   return statesByProjectId[candidate.id] ?? statesByProjectId[candidate.uri] ?? null;
+}
+
+export function webUiTitle(states: WorkflowProjectActivityState[]): string {
+  const top = states.reduce<WorkflowProjectActivityState>((current, next) =>
+    AGENT_STATUS_RANK[next] > AGENT_STATUS_RANK[current] ? next : current, "unknown");
+  const dot = { red: "🔴", yellow: "🔴", blue: "🔵", green: "🟢", gray: "" }[AGENT_STATUS_TONE[top]];
+  return dot ? `SharkBay ${dot}` : "SharkBay";
 }
 
 export function firstHttpUrl(data: string): string | null {
