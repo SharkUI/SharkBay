@@ -53,6 +53,7 @@ const AGENT_SESSION_ID_SCRIPT = [
   "agent=\"$(printf '%s' \"${1:-}\" | tr '[:upper:]' '[:lower:]')\"",
   "",
   "case \"$agent\" in",
+  "  *kiro*) session_id=\"${KIRO_SESSION_ID:-${SHARKBAY_RESTORED_SESSION_ID:-}}\" ;;",
   "  *codex*) session_id=\"${CODEX_THREAD_ID:-${SHARKBAY_RESTORED_SESSION_ID:-}}\" ;;",
   "  *) session_id=\"${SHARKBAY_RESTORED_SESSION_ID:-}\" ;;",
   "esac",

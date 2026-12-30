@@ -139,6 +139,20 @@ describe("harness install", () => {
     expect(exclude).not.toContain("/CLAUDE.md");
   });
 
+  it("uses the native Kiro V3 session id before the restore id, even with a Claude model", async () => {
+    const root = await makeTempRoot("harness-kiro-session");
+    const repo = await createRealGitRepoFixture(root);
+    await installHarness(repo, harnessOptions);
+    const helper = path.join(repo, ".sharkbay", "harness", "agent-session-id.sh");
+    const sessionId = "sess_5129eadb-161a-40de-8b6a-764d2176f724";
+    const run = (native: string, restored: string) => execFileAsync("sh", [helper, "Kiro Claude Fable"], {
+      cwd: repo, env: { ...process.env, HOME: root, KIRO_SESSION_ID: native, SHARKBAY_RESTORED_SESSION_ID: restored },
+    });
+    expect((await run(sessionId, "")).stdout.trim()).toBe(sessionId);
+    expect((await run(sessionId, "older")).stdout.trim()).toBe(sessionId);
+    expect((await run("", "restored")).stdout.trim()).toBe("restored");
+  });
+
   it("resolves Reasonix session id from the launch environment", async () => {
     const root = await makeTempRoot("harness-reasonix-session");
     const repo = await createRealGitRepoFixture(root);

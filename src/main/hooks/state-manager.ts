@@ -102,7 +102,9 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       const newWorkAfterDone = hookState === "done" && (report.state === "working" || report.state === "waiting");
       if (newWorkAfterDone && (report.workingSince ?? 0) <= previous.evidence.observedAt) return keepPrevious();
       if ((hookState === "waiting" || hookState === "blocked") && report.state === "working" && (report.workingSince ?? 0) <= previous.evidence.observedAt) return keepPrevious();
-      const delay = newWorkAfterDone && report.state === "waiting" ? 0 : previous.evidence.observedAt + 120_000 - now;
+      // Kiro V3 reports permission waits over OSC between PreToolUse and PostToolUse.
+      const kiroWorking = previous.event.agent === "kiro" && report.app === "kiro-cli" && hookState === "working";
+      const delay = (newWorkAfterDone || kiroWorking) && report.state === "waiting" ? 0 : previous.evidence.observedAt + 120_000 - now;
       if (delay > 0) {
         if (!previous.fallbackTimer) previous.fallbackTimer = setTimeout(() => {
           previous.fallbackTimer = undefined;
@@ -257,7 +259,8 @@ export class AgentHookStateManager extends EventEmitter<StateManagerEvents> {
       clearTimeout(entry.elicitation?.timer); entry.elicitation = undefined;
     }
     if (newTurn || sessionBoundary) entry.programOwnsTurn = false;
-    if (newTurn) entry.providerTurnDone = false;
+    // Kiro can deliver SessionStart after the first prompt, before its first tool.
+    if (newTurn || (event.agent === "kiro" && event.event === "tool_start")) entry.providerTurnDone = false;
     entry.evidence = evidence;
     entry.event = { ...entry.event, ...event, turnId: event.turnId ?? (newTurn || sessionBoundary ? undefined : entry.event.turnId),
       transcriptPath: event.transcriptPath ?? (sessionBoundary ? undefined : entry.event.transcriptPath),

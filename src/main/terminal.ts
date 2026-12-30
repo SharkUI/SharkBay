@@ -300,6 +300,7 @@ export class TerminalManager extends EventEmitter<TerminalManagerEvents> {
     delete env.NO_COLOR;
     // Each terminal owns its agent session; explicit restore commands set their own id.
     delete env.CODEX_THREAD_ID;
+    delete env.KIRO_SESSION_ID;
     delete env.SHARKBAY_RESTORED_SESSION_ID;
     delete env.SHARKBAY_SESSION_ID;
     return {

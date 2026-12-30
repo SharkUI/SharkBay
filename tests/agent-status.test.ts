@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentHookStateManager } from "../src/main/hooks/state-manager.js";
 import { CodexConnector, ClaudeConnector } from "../src/main/hooks/connectors/claude-family.js";
+import { KiroConnector } from "../src/main/hooks/connectors/kiro.js";
 import { ProgramStatusReader } from "../src/main/hooks/program-status.js";
 import { CodexTurnReader } from "../src/main/hooks/codex-turn-reader.js";
 import { AGENT_STATUS_RANK, mergeAgentScreenState, type AgentDisplayState } from "../src/shared/agent-status.js";
@@ -15,7 +16,7 @@ function harness(agent = "codex") {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-17T00:00:00Z"));
   const root = mkdtempSync(path.join(os.tmpdir(), "sharkbay-agent-status-")); folders.push(root);
   const manager = new AgentHookStateManager(); managers.push(manager);
-  manager.registerConnector(agent === "codex" ? new CodexConnector() : new ClaudeConnector());
+  manager.registerConnector(agent === "codex" ? new CodexConnector() : agent === "kiro" ? new KiroConnector() : new ClaudeConnector());
   const send = (name: string, fields: Record<string, unknown> = {}, terminalSessionId = "terminal-a") => manager.handleMessage({
     source: agent, terminalSessionId, launchToken: terminalSessionId,
     payload: { cwd: root, session_id: "provider-session", turn_id: "turn-a", hook_event_name: name, ...fields },
@@ -296,6 +297,25 @@ describe("agent status lifecycle", () => {
     expect(read().terminalSessionId).toBe("terminal-a");
     send("UserPromptSubmit", { session_id: "second-provider" }, "terminal-b");
     expect(read().terminalSessionId).toBe("terminal-a");
+  });
+  it("shows a Kiro V3 permission wait immediately and keeps the same terminal's tool and stop hooks", () => {
+    const { manager, send, read, root } = harness("kiro");
+    const reader = new ProgramStatusReader();
+    const event = { agent: "kiro", sessionId: "provider-session", terminalSessionId: "terminal-a", cwd: root, event: "tool_start" as const, timestamp: new Date().toISOString() };
+    const report = (fields: string) => manager.ingestProgramStatus(event, reader.feed(`\x1b]7501;state=${fields}:app=kiro-cli\x07`)[0]!);
+    send("UserPromptSubmit");
+    send("SessionStart");
+    send("PreToolUse", { tool_name: "execute_bash" });
+    report("blocked:kind=permission");
+    expect(read()).toMatchObject({ state: "waiting", terminalSessionId: "terminal-a", evidence: { origin: "osc" } });
+    report("working");
+    expect(read().state).toBe("working");
+    send("PostToolUse");
+    expect(read().evidence.origin).toBe("hook");
+    send("Stop");
+    report("blocked:kind=permission");
+    vi.advanceTimersByTime(120_002);
+    expect(read().state).toBe("done");
   });
   it("uses sustained OSC disagreement only after hook silence; old working cannot reopen done", () => {
     const { manager, send, read, root } = harness(); send("UserPromptSubmit");

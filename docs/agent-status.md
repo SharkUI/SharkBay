@@ -29,6 +29,7 @@
 - Claude hook 提供后台任务清单或 session_crons 时，后台 agent 保持 working，只有后台命令/cron 则显示 monitoring，空清单解除保持。
 - 主机读取 PTY 的 OSC 7501 / OSC 9999 结构化信号。waiting/blocked 与回合结果分别映射；子记录仍工作时保持整体 working。
 - hook 优先于弱屏幕推断；OSC 与 hook 冲突通常须连续静默两分钟，旧 working/waiting 不能重开已结束回合。完成后开始的新工作进入 waiting 时立即让出，不延误用户回答。新 hook 取消等待中的 fallback。
+- Kiro V3 的工具授权等待由同一终端的 OSC 7501（`app=kiro-cli`）报告。工作中的 Kiro 收到 waiting 时立即显示等待，后续工具和回合结束 hook 继续生效。
 - 对齐 Orca `server/program-status/hook-precedence.ts`：旧 OSC waiting 与 working 都不能重开 hook 已完成的回合；只有在完成之后开始的新工作才允许覆盖。`hooks.log` 的 status 记录发布后的状态、来源证据、回合与终端身份，诊断不记录提示词或回答。
 - Codex 已绑定会话持续增量读取 rollout 生命周期。当前 turn_id 的结束记录补足缺失的 Stop / Interrupt；更新的 `task_started` 或 `turn_started` 接续目标任务中没有新 prompt hook 的回合。同一次读取已观察到新回合结束时直接发布其结果。会话结束、终端边界或归属变化释放旧读取；既有回合及历史消息不重开当前工作。每次读取至多 256 KiB，积压过大时读取近期尾部并丢弃首条不完整行；有界缓存已观察的回合结果。
 - 证据保留来源、接收时间、单调 revision、状态开始和回合开始时间。证据过期不更新时间、不产生完成提醒。
