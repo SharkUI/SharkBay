@@ -5,7 +5,9 @@ taskTag: C8N4W7
 mode: task
 title: 排查 103 WebUI 终端文字复制失败
 status: completed
-completedAt: 2026-12-30T14:09:34Z
+completedAt: 2026-12-31T08:08:48Z
+commits:
+  - bea82a45b9eaf18d90131536c7c8736454b72a3c
 actor: SharkUI
 githubUserId: 3960864
 machine: 81ae10
@@ -13,11 +15,11 @@ agent: Codex GPT-6
 sessionId: 01a2c747-4b77-7c92-8204-ecb46d822a20
 branch: main
 createdAt: 2026-12-30T13:44:59Z
-updatedAt: 2026-12-30T14:09:34Z
+updatedAt: 2026-12-31T08:08:48Z
 ---
 
 ## Summary
-已修复 macOS 和 Linux 桌面浏览器中 Codex 慢拖选被阻止自动复制后无法直接重试的问题。103 已运行包含 Kiro V3 修复的完整 1.0.1 工作区构建，WebUI、Runtime 与桌面 App 均已核验。
+已修复 WebUI 中 Codex 慢拖选后自动复制被阻止时无法直接重试的问题。103 完整工作区版本已核验，复制修复已提交并推送至 origin/main。
 
 ## Files
 - .sharkbay/tasks/C8N4W7-u3960864-m81ae10-webui-terminal-copy.md
@@ -36,6 +38,9 @@ updatedAt: 2026-12-30T14:09:34Z
 - 已将相同版本的工作区 Runtime 用 stageMigrationPackage 在 103 本地校验安装到独立目录。保留旧 Runtime、桌面与服务配置备份。桌面 ZIP 沿用 desktop 更新源和签名配置，不发布 GitHub Release。
 - 中断后接手原任务。核实本机 main 为 f4f4b0c，四个未提交文件与记录相符。复核 W7K3N8-u3960864-m81ae10 的部署流程，先核查 103 实际运行版本、终端数量和原构建，仅补未完成步骤。
 - 实际切换已在中断前完成，保留 103 的进程和备份，不重新部署。继续只读核对 LAN、WebSocket 与已安装文件。
+- 用户要求提交并推送。已核对团队镜像 C8N4W7-u3960864-m81ae10，工作区差异摘要与 103 验收时相同，仅提交原任务的四个文件。
+- 在 main 提交 bea82a4，包含 WebUI 复制重试、样式、回归测试与行为文档。
+- 已将 main 快进推送到 origin/main。
 
 ## Verification
 - 103 在线 JS 与本机 main-OTOyi5Qg.js 字节一致。macOS Chrome Headless Shell 私有剪贴板实测，控制与只读终端快速拖选成功，按住 5.5 秒时用户激活失效，execCommand 返回 false，内容仍为旧值；随后浏览器 Copy 命令成功。
@@ -45,7 +50,10 @@ updatedAt: 2026-12-30T14:09:34Z
 - 103 LAN 实际页面 Chrome 载入新资源、WebSocket 已连接，HTTP 环境 navigator.clipboard 为 undefined。慢选后 Command+C 复制内容与预期一致。已签名桌面的 ASAR、配套 Runtime 与本机构建一致，隔离 verify-packaged-runtime 控制台及 PTY 测试通过。
 - 接手时 103 的 LaunchAgent 和迁移 profile 均指向 60261b74…，启动参数保留。Runtime PID 17925，控制接口正常，terminal.list 为 0。桌面 PID 17936，ASAR 和更新源与原构建一致。两份安装包校验、codesign、stapler 和 Gatekeeper 均通过。
 - 103 的 bin、dist-runtime 和 dist 全部文件摘要与原打包目录一致，归档回执匹配。LAN WebSocket hello 成功。主 JS 首次请求超过 5 秒，放宽超时后 9.1 秒下载完成，入口及四个资源均为 HTTP 200，逐字节匹配工作区，包含 Copy selection。git diff --check 通过。
+- node --check scripts/verify-shared-runtime.mjs、git diff --check 和 git diff --cached --check 通过，提交前后补丁 SHA-256 与 103 验收时一致。
+- git ls-remote 确认远端 main、origin/main 和本地 HEAD 均为 bea82a45b9eaf18d90131536c7c8736454b72a3c，工作区干净。
 
 ## Notes
 - 保留用户当前终端与剪贴板。
 - 103 的 ~/.sharkbay/install/webui-C8N4W7/ 保留旧 App、入口、LaunchAgent、profile 和新安装包，旧 Runtime 仍在迁移目录。四个源码、样式、文档和测试文件保留未提交状态。未发布 GitHub Release。
+- 后续按用户要求完成四个文件的提交和推送，103 部署未变。
