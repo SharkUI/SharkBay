@@ -489,7 +489,7 @@ describe("local Web runtime end to end", () => {
       await response.arrayBuffer();
     }
   });
-  it("submits mixed attachments from both clients through the same controlled Codex PTY", async () => {
+  it.each(["codex", "kiro"])("pastes images and submits attachments to a controlled %s PTY", async (agentId) => {
     const owner = await connect();
     const observer = await connect();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGM4EWhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAHWBNEy+MpZVAAAAAElFTkSuQmCC", "base64");
@@ -518,11 +518,10 @@ describe("local Web runtime end to end", () => {
     `);
     // Exercise the PTY protocol without depending on a locally installed agent.
     const { result: session } = await command(owner, "terminal.create", {
-      cwdUri: uri, agentId: "codex", initialCommand: `"${process.execPath}" clipboard-fixture.cjs # resume`,
+      cwdUri: uri, agentId, initialCommand: `"${process.execPath}" clipboard-fixture.cjs # resume`,
     });
-    const desktop = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(desktop);
     try {
-      expect(session.agentId).toBe("codex");
+      expect(session.agentId).toBe(agentId);
       await waitFor(() => owner.messages.find((message) => message.name === "terminal:data" && message.payload.sessionId === session.id && message.payload.data.includes("CLIPBOARD_FIXTURE_READY")));
       expect((await paste(observer, session.id)).status).toBe(409);
       expect((await paste(owner, session.id, png, "http://cross-site.test")).status).toBe(403);
@@ -535,14 +534,31 @@ describe("local Web runtime end to end", () => {
         .map((message) => message.payload.data).join("").split("\n").slice(0, -1)
         .filter((line) => line.startsWith(marker)).map((line) => JSON.parse(line.slice(marker.length)) as string).join("");
       const pasted = await waitFor(() => terminalInput() || undefined);
-      const imageUrl = /^\x1b\[200~(file:\/\/.+\.png)\x1b\[201~$/.exec(pasted)?.[1];
-      expect(imageUrl).toBeDefined();
-      expect(await readFile(new URL(imageUrl!))).toEqual(png);
-
       const requestId = randomUUID();
       const prompt = "Describe the attachments\n第二行";
       const webAuth = { "X-SharkBay-Client": owner.clientId };
       const observerAuth = { "X-SharkBay-Client": observer.clientId };
+      if (agentId === "kiro") {
+        const imagePath = /^\x1b\[200~([^\x1b]+\.png)\x1b\[201~$/.exec(pasted)?.[1];
+        expect(path.isAbsolute(imagePath!)).toBe(true);
+        expect(await readFile(imagePath!)).toEqual(png);
+        expect((await submit(owner.origin, observerAuth, session.id, requestId, prompt, [imageFile])).status).toBe(409);
+        expect((await submit(owner.origin, webAuth, session.id, requestId, prompt, [csvFile])).status).toBe(415);
+        expect((await submit(owner.origin, webAuth, session.id, requestId, prompt, [imageFile])).status).toBe(200);
+        const sent = await waitFor(() => terminalInput().endsWith("\r") ? terminalInput().slice(pasted.length) : undefined);
+        const input = /^\x1b\[200~([^\x1b]+\.png)\x1b\[201~\x1b\[200~([^\x1b]+)\x1b\[201~\r$/.exec(sent);
+        expect(input?.[2]).toBe(prompt);
+        expect(await readFile(input![1]!)).toEqual(png);
+        expect((await submit(owner.origin, webAuth, session.id, randomUUID(), "", [imageFile])).status).toBe(200);
+        const imageOnly = await waitFor(() => terminalInput().slice(pasted.length + sent.length) || undefined);
+        expect(imageOnly).toMatch(/^\x1b\[200~[^\x1b]+\.png\x1b\[201~\r$/);
+        return;
+      }
+      const imageUrl = /^\x1b\[200~(file:\/\/.+\.png)\x1b\[201~$/.exec(pasted)?.[1];
+      expect(imageUrl).toBeDefined();
+      expect(await readFile(new URL(imageUrl!))).toEqual(png);
+
+      const desktop = await RuntimeClient.connect(runtime.paths.userDataPath); desktops.push(desktop);
       const { origin: desktopOrigin, token } = await desktop.call<{ origin: string; token: string }>("terminal.attachmentUpload");
       const desktopAuth = { "X-SharkBay-Attachment-Token": token };
       expect((await submit(owner.origin, observerAuth, session.id, requestId, prompt)).status).toBe(409);

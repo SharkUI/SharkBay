@@ -23,7 +23,7 @@ import { colorSchemes, getColorScheme } from "./color-schemes";
 import { promptSearchKeys } from "./prompt-search";
 import type { CaffeinateMode, CaffeinateStatus } from "../shared/caffeinate";
 import { codexActivityWithHook, readCodexScreenActivity } from "../shared/codex-input-state";
-import { maxPromptAttachments, promptAttachmentSizeError } from "../shared/application-api";
+import { maxPromptAttachments, promptAttachmentImageType, promptAttachmentSizeError } from "../shared/application-api";
 import { buildAgentSessionRestoreCommand, inferAgentSessionRestoreAgent, type AgentSessionRestoreCommand } from "../shared/agent-session-restore";
 import { hasSessionHooks } from "../shared/session-hooks";
 import type {
@@ -2714,7 +2714,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, {
         unavailableReason={!selectedActiveTerminal ? "No active terminal" : runtime?.connection() === "unauthorized" ? "Connection expired. Reopen the host link" : !terminalConnected ? "Reconnecting… Draft preserved" : canTakeControl ? "Take control to send…" : "Connecting to terminal… Draft preserved"}
         onTakeControl={canTakeControl ? () => runtime.takeControl(selectedActiveTerminal.session.id).catch((error) => setToast({ tone: "error", message: asMessage(error) })) : undefined}
         focusRequest={promptFocusRequest}
-        isAgentSession={Boolean(selectedActiveTerminal?.session.agentId)}
+        agentId={selectedActiveTerminal?.session.agentId}
         codexTerminal={selectedActiveTerminal?.session.agentId === "codex" ? selectedActiveTerminal.terminal : undefined}
         onTerminalFocusRequest={() => selectedActiveTerminal?.terminal.focus()}
         onInteraction={acknowledgeActiveStoppedSession}
@@ -2918,7 +2918,7 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const runtime = getBridge().runtime;
   const { terminal, session: { id: sessionId } } = tab;
-  const attachImage = tab.session.agentId === "codex" ? runtime?.attachClipboardImage : undefined;
+  const attachImage = tab.session.agentId === "codex" || tab.session.agentId === "kiro" ? runtime?.attachClipboardImage : undefined;
   const localCodexMouse = runtime?.host === "web" && tab.session.agentId === "codex"
     && /^(Linux|Mac)/.test(navigator.platform) && !window.matchMedia("(pointer: coarse)").matches;
   const selecting = useRef(false);
@@ -2954,7 +2954,7 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
       if (!attachImage || term.options.disableStdin) return false;
       event.preventDefault();
       const fallback = () => {
-        if (["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) term.input("\x16", true);
+        if (tab.session.agentId === "codex" && ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) term.input("\x16", true);
         else onError("Use Command+V to paste an image on this connection.");
       };
       if (!navigator.clipboard?.read) {
@@ -6887,7 +6887,7 @@ function PromptInputBar({
   unavailableReason,
   onTakeControl,
   focusRequest,
-  isAgentSession,
+  agentId,
   codexTerminal,
   onTerminalFocusRequest,
   onInteraction: onInteractionCallback,
@@ -6902,7 +6902,7 @@ function PromptInputBar({
   unavailableReason: string;
   onTakeControl?: () => Promise<unknown>;
   focusRequest: number;
-  isAgentSession: boolean;
+  agentId?: string;
   codexTerminal?: XTerm;
   onTerminalFocusRequest: () => void;
   onInteraction?: () => void;
@@ -6914,7 +6914,10 @@ function PromptInputBar({
   const draftKey = sessionId ?? projectId ?? "";
   const value = drafts[draftKey] ?? "";
   const setValue = (next: string) => setDrafts((current) => ({ ...current, [draftKey]: next }));
-  const submitAttachmentPrompt = codexTerminal ? getBridge().runtime?.submitAttachmentPrompt : undefined;
+  const isAgentSession = Boolean(agentId);
+  const runtime = getBridge().runtime;
+  const kiroWeb = agentId === "kiro" && runtime?.host === "web";
+  const submitAttachmentPrompt = codexTerminal || kiroWeb ? runtime?.submitAttachmentPrompt : undefined;
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, { files: File[]; error?: string; sending?: boolean }>>({});
   const attachmentDraft = attachmentDrafts[draftKey];
   const attachedFiles = attachmentDraft?.files ?? [];
@@ -7052,6 +7055,9 @@ function PromptInputBar({
     if (!canSend || !submitAttachmentPrompt || !files.length || attachmentRequests.current.get(draftKey)?.sending) return;
     setAttachmentDrafts((current) => {
       const existing = current[draftKey]?.files ?? [];
+      if (kiroWeb && files.some((file) => !promptAttachmentImageType(file.name, file.type))) {
+        return { ...current, [draftKey]: { files: existing, error: "Paste a PNG or JPEG image." } };
+      }
       const next = [...existing, ...files];
       const error = next.length > maxPromptAttachments
         ? `Attach up to ${maxPromptAttachments} files per prompt.`
@@ -7189,7 +7195,7 @@ function PromptInputBar({
         ))}
       </ul> : null}
       {submitAttachmentPrompt && (attachmentDraft?.error || isSending) ? <div className="prompt-attachment-status" role={attachmentDraft?.error ? "alert" : "status"}>{attachmentDraft?.error ?? "Sending attachments…"}</div> : null}
-      {submitAttachmentPrompt ? <>
+      {codexTerminal && submitAttachmentPrompt ? <>
         <input ref={attachmentInputRef} type="file" multiple hidden onChange={(event) => {
           addFiles(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";

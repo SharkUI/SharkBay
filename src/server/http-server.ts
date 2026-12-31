@@ -9,6 +9,7 @@ import { gzip } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import type { ApplicationRuntime } from "../runtime/application-runtime.js";
 import { ApplicationError, maxPromptAttachmentTotalBytes, maxPromptAttachments, maxPromptImageBytes, promptAttachmentImageType, promptAttachmentSizeError, promptImageTypes, runtimeCapabilities, type ApplicationResponse } from "../shared/application-api.js";
+import type { TerminalSession } from "../shared/types.js";
 import { applicationEvents } from "../shared/application-events.js";
 import { isPathInside } from "../main/path-safety.js";
 import { SessionAuth } from "./session-auth.js";
@@ -120,11 +121,13 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
     });
     return entry.promise;
   }
-  async function writeCodexAttachments(client: AttachmentClient, sessionId: string, files: { name: string; type: string; data: Buffer }[], prompt?: string): Promise<void> {
+  async function writeAttachments(client: AttachmentClient, terminal: TerminalSession, files: { name: string; type: string; data: Buffer }[], prompt?: string): Promise<void> {
+    const { id: sessionId, agentId } = terminal;
     const attachments = files.map(({ name, type, data }, index) => {
       const basename = path.basename(name.replaceAll("\\", "/")).replace(/[\u0000-\u001f\u007f]/g, "_");
       const extension = path.extname(basename).toLowerCase();
       const imageType = promptAttachmentImageType(name, type);
+      if (agentId === "kiro" && !imageType) throw new ApplicationError("INVALID_CONTENT_TYPE", "Paste a PNG or JPEG image", 415);
       const png = imageType === "image/png";
       const jpeg = imageType === "image/jpeg";
       const signature = png ? pngSignature : jpeg ? jpegSignature : null;
@@ -145,10 +148,10 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
       }
       client.assertConnected();
       runtime.terminals.assertControl(sessionId, client.id);
-      if (!runtime.terminals.acceptsBracketedPaste(sessionId)) throw new ApplicationError("TERMINAL_NOT_READY", "Wait for Codex to finish opening, then try again", 409);
-      // Codex attaches images from pasted file URLs. Other files are referenced by their host paths.
+      if (!runtime.terminals.acceptsBracketedPaste(sessionId)) throw new ApplicationError("TERMINAL_NOT_READY", "Wait for the terminal to finish opening, then try again", 409);
+      // Kiro recognizes pasted absolute paths as image attachments and treats file URLs as plain text.
       const paste = (text: string) => `\x1b[200~${text.replaceAll("\x1b[201~", "")}\x1b[201~`;
-      const imageInput = imagePaths.map((imagePath) => paste(pathToFileURL(imagePath).href)).join("");
+      const imageInput = imagePaths.map((imagePath) => paste(agentId === "kiro" ? imagePath : pathToFileURL(imagePath).href)).join("");
       const references = filePaths.length ? `Attached files (local paths):\n${filePaths.map((filePath) => `- ${JSON.stringify(filePath)}`).join("\n")}` : "";
       const text = [prompt, references].filter(Boolean).join("\n\n");
       const promptInput = prompt === undefined ? "" : `${text ? paste(text) : ""}\r`;
@@ -160,7 +163,8 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
       throw error;
     }
   }
-  async function submitAttachmentPrompt(req: http.IncomingMessage, client: AttachmentClient, sessionId: string): Promise<void> {
+  async function submitAttachmentPrompt(req: http.IncomingMessage, client: AttachmentClient, terminal: TerminalSession): Promise<void> {
+    const sessionId = terminal.id;
     const requestId = req.headers["x-sharkbay-request-id"];
     if (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new ApplicationError("INVALID_REQUEST", "Request identifier is required");
     const type = req.headers["content-type"];
@@ -189,7 +193,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
     const digest = createHash("sha256");
     digest.update(JSON.stringify([sessionId, prompt, attachments.map(({ name, type, data }) => [name, type, data.length])]));
     for (const { data } of attachments) digest.update(data);
-    await cachedRequest(`attachment-prompt:${client.cacheScope}:${requestId}`, digest.digest("hex"), () => writeCodexAttachments(client, sessionId, attachments, prompt), true);
+    await cachedRequest(`attachment-prompt:${client.cacheScope}:${requestId}`, digest.digest("hex"), () => writeAttachments(client, terminal, attachments, prompt), true);
   }
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     try {
@@ -241,12 +245,13 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
           controller.assertConnected();
           runtime.terminals.assertControl(sessionId, controller.id);
           const terminal = await runtime.requireTerminal(sessionId);
-          if (terminal.agentId !== "codex" || terminal.status !== "running") throw new ApplicationError("INVALID_TERMINAL", "Open a running Codex terminal to attach files", 409);
-          if (attachmentPrompt) await submitAttachmentPrompt(req, controller, sessionId);
+          const supported = terminal.agentId === "codex" || (!desktop && terminal.agentId === "kiro");
+          if (!supported || terminal.status !== "running") throw new ApplicationError("INVALID_TERMINAL", "Open a running terminal that supports attachments", 409);
+          if (attachmentPrompt) await submitAttachmentPrompt(req, controller, terminal);
           else {
             const type = req.headers["content-type"];
             if (!type || !promptImageTypes.includes(type)) throw new ApplicationError("INVALID_CONTENT_TYPE", "Paste a PNG or JPEG image", 415);
-            await writeCodexAttachments(controller, sessionId, [{ name: "", type, data: await readBytes(req, maxPromptImageBytes) }]);
+            await writeAttachments(controller, terminal, [{ name: "", type, data: await readBytes(req, maxPromptImageBytes) }]);
           }
           await json(res, 200, { ok: true }); return;
         }
