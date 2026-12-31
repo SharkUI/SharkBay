@@ -4802,6 +4802,13 @@ button.project-file-toggle:focus-visible {
   background: #eef5f3;
 }
 
+.terminal-copy-selection {
+  position: absolute;
+  right: 60px;
+  bottom: 15px;
+  z-index: 30;
+}
+
 .terminal-scroll-bottom {
   position: absolute;
   right: 16px;

@@ -2922,18 +2922,23 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
   const localCodexMouse = runtime?.host === "web" && tab.session.agentId === "codex"
     && /^(Linux|Mac)/.test(navigator.platform) && !window.matchMedia("(pointer: coarse)").matches;
   const selecting = useRef(false);
+  const [pendingCopy, setPendingCopy] = useState("");
   useEffect(() => {
-    if (!localCodexMouse || !active) { selecting.current = false; return; }
+    if (!localCodexMouse || !active) { selecting.current = false; setPendingCopy(""); return; }
     // Finish drags outside the terminal too. Search highlights must not overwrite the clipboard.
     const copySelection = (event: MouseEvent) => {
       if (event.button !== 0 || !selecting.current) return;
       selecting.current = false;
       const text = terminal.getSelection();
-      if (text) void copyText(text).catch((error) => onError(asMessage(error)));
+      // On LAN HTTP a long drag can outlast the browser's clipboard activation.
+      if (text) void copyText(text).catch(() => {
+        if (terminal.getSelection() === text) setPendingCopy(text);
+      });
     };
+    const selection = terminal.onSelectionChange(() => setPendingCopy(""));
     window.addEventListener("mouseup", copySelection);
-    return () => window.removeEventListener("mouseup", copySelection);
-  }, [active, localCodexMouse, terminal, onError]);
+    return () => { selection.dispose(); window.removeEventListener("mouseup", copySelection); };
+  }, [active, localCodexMouse, terminal]);
   useEffect(() => {
     if (!localCodexMouse && !attachImage) return;
     const term = tab.terminal;
@@ -3044,7 +3049,14 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
       event.stopPropagation();
       void attachImage(tab.session.id, file).catch((error) => onError(asMessage(error)));
     } : undefined}>
-      <div className="xterm-viewport-host" ref={hostRef} onMouseDown={localCodexMouse ? (event) => { selecting.current = event.button === 0; } : undefined} />
+      <div className="xterm-viewport-host" ref={hostRef} onMouseDown={localCodexMouse ? (event) => { selecting.current = event.button === 0; } : undefined} onCopy={pendingCopy ? () => setPendingCopy("") : undefined} />
+      {pendingCopy ? (
+        <button className="button compact terminal-copy-selection" type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => void copyText(pendingCopy).then(() => setPendingCopy(""), (error) => onError(asMessage(error)))}>
+          Copy selection
+        </button>
+      ) : null}
       {linkMenu ? (
         <div ref={linkMenuRef} className="terminal-link-context-menu" style={{ top: linkMenu.y, left: linkMenu.x }}>
           <button className="terminal-link-context-menu-item" type="button" onClick={() => { void getBridge().shell?.openExternal?.({ url: linkMenu.url }); setLinkMenu(null); }}>Open in Default Browser</button>

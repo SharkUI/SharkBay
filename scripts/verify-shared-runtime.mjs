@@ -319,6 +319,20 @@ try {
     return data.getData("text/plain");
   })()`), selection);
   console.log("UI_CHECK Mac Codex automatic and manual copy match the multiline selection");
+  // A long drag on LAN HTTP can outlive Chrome's clipboard user activation.
+  await browserCdp.evaluate(`window.copies = [];
+    const copy = document.execCommand;
+    document.execCommand = () => { document.execCommand = copy; return false; }; void 0`);
+  await mouse("mousePressed", display.x, 1);
+  await mouse("mouseMoved", display.x + 150, 1, lastY);
+  await mouse("mouseReleased", display.x + 150, 0, lastY);
+  const retry = 'document.querySelector(".xterm-surface.is-active .terminal-copy-selection")';
+  await until(() => browserCdp.evaluate(`!!${retry}`), "blocked selection copy offers retry");
+  assert.deepEqual(await browserCdp.evaluate("window.copies"), []);
+  await browserCdp.evaluate(`${retry}.click()`);
+  await until(() => browserCdp.evaluate(`!${retry}`), "successful retry dismissed");
+  assert.deepEqual(await browserCdp.evaluate("window.copies"), [selection]);
+  console.log("UI_CHECK Mac Codex blocked auto-copy retries the original selection");
   browserCdp.close(); browserCdp = undefined; browser.process.kill("SIGKILL"); await Promise.race([browser.exit, new Promise((resolve) => setTimeout(resolve, 3000))]);
   console.log("UI_CHECK browser can input after desktop termination");
   await client.call("stop"); const [code] = await backendExit; assert.equal(code, 0);
