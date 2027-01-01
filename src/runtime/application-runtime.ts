@@ -13,6 +13,7 @@ import { addConfiguredProject, setIslandEnabled, setCaffeinateMode, loadRuntimeC
 import { createWorktree, deleteLocalBranch, fetchGitBranches, readGitWorkspace, removeGitWorktree } from "../main/worktree.js";
 import { readProjectSetupStatus } from "../main/project-setup.js";
 import { reserveArtifactPath, resolveGitHubIdentity } from "../main/harness.js";
+import { artifactLaunchCommand } from "../main/artifact-runs.js";
 import { prepareSessionHookLaunch } from "../main/hooks/session-launch.js";
 import { hasSessionHooks } from "../shared/session-hooks.js";
 import { parseHookSessions } from "../main/hooks/sessions.js";
@@ -181,7 +182,7 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
         const artifactPath = await reserveArtifactPath(repoPath, task.taskId);
         try {
           const session = await this.core.createTerminal(this.paths, {
-            cwdUri, agentId: agent.id, initialCommand: "'" + (agent.executablePath || agent.command).replaceAll("'", "'\\''") + "'",
+            cwdUri, agentId: agent.id, initialCommand: artifactLaunchCommand(agent),
             initialCommandTitle: `Artifact ${task.taskId}`,
             artifact: { taskId: task.taskId, status: task.status, sourcePath: path.relative(repoPath, task.sourcePath), agentLabel: task.agent, artifactPath },
           });

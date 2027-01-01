@@ -946,15 +946,16 @@ describe("local Web runtime end to end", () => {
     await writeFile(path.join(project, ".sharkbay/tasks", `${taskId}-fixture.md`), `---\nkind: sharkbay_task\ntaskId: ${taskId}\ntaskTag: B9R4N2\nmode: task\ntitle: Artifact fixture\nstatus: active\nactor: SharkUI\ngithubUserId: 3960864\nmachine: 464da1\nagent: Fixture Agent\ncreatedAt: 2026-11-13T00:00:00Z\nupdatedAt: 2026-11-13T00:00:00Z\n---\n\n## Summary\nFixture\n`);
     const original = runtime.core.createTerminal.bind(runtime.core);
     let captured: import("../src/shared/types.js").TerminalCreateInput;
-    const listSpy = vi.spyOn(runtime.core, "listAgentClis").mockResolvedValue([{ id: "fixture", command: "/bin/sh", label: "Fixture", executablePath: "/bin/sh" }] as never);
+    const listSpy = vi.spyOn(runtime.core, "listAgentClis").mockResolvedValue([{ id: "kiro", command: "kiro-cli", label: "Kiro CLI", executablePath: "/bin/kiro-cli", shortLabel: "K" }]);
     const createSpy = vi.spyOn(runtime.core, "createTerminal").mockImplementation(async (_paths, input) => {
       captured = input;
       // Use a real shell without submitting a fixture prompt to a model.
       return original(runtime.paths, { cwdUri: uri });
     });
     try {
-      expect((await command(browser, "artifacts.start", { repoPath: project, taskId, agentId: "fixture", artifactPath: "/tmp/injected" })).status).toBe(400);
-      const result = await command(browser, "artifacts.start", { repoPath: project, taskId, agentId: "fixture" });
+      expect((await command(browser, "artifacts.start", { repoPath: project, taskId, agentId: "kiro", artifactPath: "/tmp/injected" })).status).toBe(400);
+      const result = await command(browser, "artifacts.start", { repoPath: project, taskId, agentId: "kiro" });
+      expect(captured!.initialCommand).toBe("'/bin/kiro-cli' chat");
       expect(result.ok).toBe(true); expect(captured!.artifact!.taskId).toBe(taskId); expect(captured!.artifact!.sourcePath).toBe(`.sharkbay/tasks/${taskId}-fixture.md`);
       expect(captured!.artifact!.artifactPath!.startsWith(".sharkbay/artifacts/")).toBe(true);
       expect(captured!.artifact!.completionToken).toBeUndefined();

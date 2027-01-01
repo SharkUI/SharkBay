@@ -81,7 +81,7 @@ export class ArtifactRunManager {
       session = await this.deps.createTerminal({
         cwdUri,
         agentId: agent.id,
-        initialCommand: shellQuote(agent.executablePath || agent.command),
+        initialCommand: artifactLaunchCommand(agent),
         initialCommandTitle: `Artifact ${task.taskId}`,
         artifact: {
           taskId: task.taskId,
@@ -223,8 +223,10 @@ function normalizeArtifactPath(repoPath: string, artifactPath: string): string {
   return path.relative(repoPath, absolute).split(path.sep).join("/");
 }
 
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
+export function artifactLaunchCommand(agent: AgentCli): string {
+  const executable = agent.executablePath || agent.command;
+  const command = `'${executable.replace(/'/g, "'\\''")}'`;
+  return agent.id === "kiro" ? `${command} chat` : command;
 }
 
 function copyRun(run: ArtifactRun): ArtifactRun {

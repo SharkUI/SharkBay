@@ -38,6 +38,7 @@ describe("ArtifactRunManager", () => {
     expect(started.run.status).toBe("running");
     expect(created[0]).toMatchObject({
       agentId: "reasonix",
+      initialCommand: "'/usr/local/bin/reasonix'",
       artifact: {
         taskId: task.taskId,
         artifactPath: started.run.artifactPath,
@@ -66,6 +67,20 @@ describe("ArtifactRunManager", () => {
     await expect(waitFor(() => notifyCalls === 2)).resolves.toBe(true);
     expect(notifications[0]).toContain(`saved at \`${started.run.artifactPath}\``);
     manager.dispose();
+  });
+
+  it("launches a Kiro parent's Artifact with the chat subcommand", async () => {
+    const repo = await makeTempRoot("artifact-runs-kiro");
+    const task = taskFixture(repo);
+    const created: TerminalCreateInput[] = [];
+    const manager = makeManager({
+      ...managerDeps(repo, task, created, async () => null),
+      inspectTerminal: async () => ({ session: parentSession(repo, "kiro"), projectRoot: repo, hasPendingInput: false }),
+      listAgentClis: async () => [{ id: "kiro", label: "Kiro CLI", command: "kiro-cli", executablePath: "/CLI Tools/kiro-cli", shortLabel: "K" }],
+    });
+
+    await manager.start({ repoPath: repo, taskId: task.taskId, parentTerminalSessionId: "term-parent" });
+    expect(created[0]?.initialCommand).toBe("'/CLI Tools/kiro-cli' chat");
   });
 
   it("marks the run failed and removes an empty reservation when the Artifact terminal exits", async () => {
