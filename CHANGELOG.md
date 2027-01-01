@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.0] — 2027-01-01
+
+- Paste PNG and JPEG images into Claude Code and Kiro CLI from a remote WebUI. Stage images in the prompt bar or paste directly into the terminal without sending. Claude Code waits for image attachments before submitting the prompt.
+- Share a single project file with `share.sh`. The built-in service returns a link valid for 24 hours with a browser preview for supported formats and a download option for the original file.
+- See each agent’s status in the WebUI tab title. Task lists use cached summaries and load details when opened.
+- Control macOS sleep prevention from the shared Runtime.
+- Copy Codex selections locally in macOS and Linux browsers, retry blocked copies, and use the mouse wheel to page through full-screen Codex sessions.
+- Kiro V3 reports permission waits and native session IDs. Kiro Artifact sessions start with the required `chat` subcommand.
+
 ## [1.0.1] — 2026-11-30
 
 - Update Runtime and WebUI with `sharkbay update`. A release bootstrap supports existing 1.0.0 installations, including migrated Macs. Installed projects, settings and service registration carry forward.

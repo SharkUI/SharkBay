@@ -45,11 +45,12 @@ try {
     run("npm", ["install", "--prefix", path.join(work, "installed"), "--no-audit", "--no-fund", path.resolve(previous)]);
   }
   const node = bundled ? path.join(root, "bin/node") : process.execPath;
+  const previousVersion = JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).version;
   const guard = path.join(work, "fail-candidate.cjs");
   const failureMarker = path.join(work, "reject-candidate");
   await writeFile(guard, `const fs = require("node:fs"), path = require("node:path");
     if (fs.existsSync(${JSON.stringify(failureMarker)}) && process.argv.includes("serve")
-      && require(path.resolve(path.dirname(process.argv[1]), "../../../package.json")).version !== "1.0.0") process.exit(0);`);
+      && require(path.resolve(path.dirname(process.argv[1]), "../../../package.json")).version !== ${JSON.stringify(previousVersion)}) process.exit(0);`);
   const args = [node, cli, "serve", "--background", "--data-dir", profile, "--config", config, "--port", String(port)];
   if (bundled) {
     const attempt = randomUUID();
