@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
@@ -141,48 +143,47 @@ describe("harness install", () => {
     expect(exclude).not.toContain("/CLAUDE.md");
   });
 
-  it("shares only the specified project file and prints a 24-hour link after upload", async () => {
+  it("shares only the specified project file and prints the signed link only after upload", async () => {
     const root = await makeTempRoot("harness-share");
     const repo = await createRealGitRepoFixture(root);
     await installHarness(repo, harnessOptions);
     const helper = path.join(repo, ".sharkbay/harness/share.sh");
     const file = "report #1 中文.bin";
-    await writeText(path.join(repo, file), "data");
-    const aws = path.join(root, "aws");
-    await writeText(aws, [
-      "#!/bin/sh",
-      'printf "%s\\n" "$@" >> "$LOG"',
-      'if [ "$2" = cp ]; then exit "$UPLOAD_STATUS"; fi',
-      'echo "https://example.test/download"',
-    ].join("\n"));
-    await fs.chmod(aws, 0o755);
-    const log = path.join(root, "calls");
-    const env = { PATH: `${root}:/usr/bin:/bin`, SHARKBAY_SHARE_BUCKET: "test-bucket", LOG: log, UPLOAD_STATUS: "0" };
+    const content = Buffer.from([0, 255, 1, 42]);
+    await fs.writeFile(path.join(repo, file), content);
+    const requests: { method: string; body: Buffer; checksum?: string }[] = [];
+    let uploadStatus = 200;
+    const url = "https://example.test/download";
+    const server = createServer(async (req, res) => {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      requests.push({ method: req.method!, body: Buffer.concat(chunks), checksum: req.headers["x-amz-checksum-sha256"] as string });
+      if (req.url === "/api/share") res.end(JSON.stringify({ uploadUrl: origin + "/upload", url }));
+      else { res.writeHead(uploadStatus); res.end(); }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const origin = "http://127.0.0.1:" + (server.address() as import("node:net").AddressInfo).port;
+    const env = { PATH: path.dirname(process.execPath) + ":/usr/bin:/bin", SHARKBAY_SHARE_API: origin };
     const share = (name: string) => execFileAsync(helper, ["--file", name], { cwd: repo, env });
-
-    await fs.symlink(root, path.join(repo, "outside"));
-    await fs.symlink(file, path.join(repo, "link"));
-    await expect(execFileAsync(helper, [], { env })).rejects.toMatchObject({ code: 2, stdout: "" });
-    await expect(execFileAsync(helper, ["--file", file], { env: { PATH: env.PATH } }))
-      .rejects.toMatchObject({ stdout: "", stderr: expect.stringContaining("SHARKBAY_SHARE_BUCKET") });
-    for (const invalid of [".", "missing", "link", aws, "outside/aws"]) {
-      await expect(share(invalid)).rejects.toMatchObject({ stdout: "" });
-    }
-    await expect(fs.stat(log)).rejects.toMatchObject({ code: "ENOENT" });
-
-    expect((await share(file)).stdout).toBe("https://example.test/download\n");
-    const calls = (await fs.readFile(log, "utf8")).trim().split("\n");
-    const object = calls[3];
-    expect(object).toMatch(/^s3:\/\/test-bucket\/share\/[a-f0-9]{32}\/report #1 中文\.bin$/);
-    expect(calls).toEqual([
-      "s3", "cp", await fs.realpath(path.join(repo, file)), object, "--only-show-errors",
-      "s3", "presign", object, "--expires-in", "86400",
-    ]);
-
-    env.UPLOAD_STATUS = "1";
-    await fs.truncate(log);
-    await expect(share(file)).rejects.toMatchObject({ code: 1, stdout: "" });
-    expect(await fs.readFile(log, "utf8")).not.toContain("presign");
+    try {
+      await fs.symlink(root, path.join(repo, "outside"));
+      await fs.symlink(file, path.join(repo, "link"));
+      await writeText(path.join(root, "private"), "private");
+      await expect(execFileAsync(helper, [], { env })).rejects.toMatchObject({ code: 2, stdout: "" });
+      for (const invalid of [".", "missing", "link", "../private", "outside/private"]) {
+        await expect(share(invalid)).rejects.toMatchObject({ stdout: "" });
+      }
+      expect(requests).toHaveLength(0);
+      expect((await share(file)).stdout).toBe(url + "\n");
+      expect(requests.map(r => r.method)).toEqual(["POST", "PUT"]);
+      const digest = createHash("sha256").update(content).digest();
+      expect(JSON.parse(requests[0]!.body.toString())).toEqual({
+        githubUserId: "3960864", machineId: "abcdef", fileName: file, bytes: content.length, sha256: digest.toString("hex"),
+      });
+      expect(requests[1]).toMatchObject({ body: content, checksum: digest.toString("base64") });
+      uploadStatus = 403;
+      await expect(share(file)).rejects.toMatchObject({ stdout: "", stderr: expect.stringContaining("403") });
+    } finally { server.close(); }
   });
 
   it("uses the native Kiro V3 session id before the restore id, even with a Claude model", async () => {

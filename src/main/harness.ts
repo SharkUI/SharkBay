@@ -252,26 +252,47 @@ const ARTIFACT_SCRIPT = [
   "exec \"$client\" \"artifact-$command\" \"$@\" --repo \"$repo_root\"",
 ].join("\n") + "\n";
 
-const SHARE_SCRIPT = [
-  "#!/bin/sh",
-  "set -eu",
-  "",
-  "[ \"$#\" -eq 2 ] && [ \"$1\" = \"--file\" ] || { echo 'Usage: share.sh --file <path>' >&2; exit 2; }",
-  ": \"${SHARKBAY_SHARE_BUCKET:?Set SHARKBAY_SHARE_BUCKET to the destination S3 bucket}\"",
-  "command -v aws >/dev/null || { echo 'Share requires AWS CLI v2' >&2; exit 1; }",
-  "",
-  "root=\"$(CDPATH= cd -P \"$(dirname \"$0\")/../..\" && pwd -P)\"",
-  "case \"$2\" in /*) file=\"$2\" ;; *) file=\"$root/$2\" ;; esac",
-  "case \"$file\" in *[[:cntrl:]]*) echo 'Invalid file path' >&2; exit 1 ;; esac",
-  "[ -f \"$file\" ] && [ ! -L \"$file\" ] || { echo 'Share requires one regular file' >&2; exit 1; }",
-  "file=\"$(realpath \"$file\")\"",
-  "case \"$file\" in \"$root\"/*) ;; *) echo 'Share requires a file inside this project' >&2; exit 1 ;; esac",
-  "",
-  "id=\"$(openssl rand -hex 16)\"",
-  "object=\"s3://$SHARKBAY_SHARE_BUCKET/share/$id/${file##*/}\"",
-  "aws s3 cp \"$file\" \"$object\" --only-show-errors",
-  "exec aws s3 presign \"$object\" --expires-in 86400",
-].join("\n") + "\n";
+const SHARE_SCRIPT = String.raw`#!/bin/sh
+set -eu
+[ "$#" -eq 2 ] && [ "$1" = "--file" ] || { echo 'Usage: share.sh --file <path>' >&2; exit 2; }
+exec node --input-type=module - "$0" "$2" <<'NODE'
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
+
+async function share() {
+  const dir = path.dirname(realpathSync(process.argv[2]));
+  const root = path.resolve(dir, "../..");
+  const input = path.resolve(root, process.argv[3]);
+  const file = realpathSync(input);
+  if (!file.startsWith(root + path.sep) || !lstatSync(input).isFile()) {
+    throw new Error("Select one regular file inside this project");
+  }
+  const protocol = readFileSync(path.join(dir, "protocol.md"), "utf8");
+  const githubUserId = protocol.match(/^- GitHub user id: (\d+)$/m)?.[1];
+  const machineId = protocol.match(/^- Machine id: ([a-zA-Z0-9]+)$/m)?.[1];
+  if (!githubUserId || !machineId) throw new Error("Missing SharkBay project identity");
+  if (lstatSync(file).size > 5 * 1024 * 1024) throw new Error("File exceeds the 5 MiB Share limit");
+  const data = readFileSync(file);
+  const digest = createHash("sha256").update(data).digest();
+  const api = process.env.SHARKBAY_SHARE_API || "https://share.sharkbay.xyz";
+  const response = await fetch(new URL("/api/share", api), {
+    method: "POST", redirect: "error", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ githubUserId, machineId, fileName: path.basename(file), bytes: data.length, sha256: digest.toString("hex") }),
+  });
+  if (!response.ok) throw new Error("Share request failed (HTTP " + response.status + ")");
+  const { uploadUrl, url } = await response.json();
+  if (!uploadUrl || !url) throw new Error("Missing Share URLs");
+  const uploaded = await fetch(uploadUrl, {
+    method: "PUT", redirect: "error", body: data,
+    headers: { "content-type": "application/octet-stream", "content-disposition": "attachment", "x-amz-checksum-sha256": digest.toString("base64") },
+  });
+  if (!uploaded.ok) throw new Error("Upload failed (HTTP " + uploaded.status + ")");
+  console.log(url);
+}
+share().catch(error => { console.error("SharkBay Share:", error.message); process.exitCode = 1; });
+NODE
+`;
 
 const BOOTSTRAP_INTRO = [
   "I'm working in SharkBay Task Protocol mode for this project.",
@@ -1141,10 +1162,9 @@ prints a presigned download URL on success. Return the URL directly to the user.
 Anyone with the link can read the file for up to 24 hours. Expiration does not
 delete the object. Keep signed URLs and credentials out of task files and Git.
 
-The host needs \`realpath\`, OpenSSL and AWS CLI v2 with credentials and region configured, plus
-\`SHARKBAY_SHARE_BUCKET\` set to the bucket name. For S3-compatible storage,
-set \`AWS_ENDPOINT_URL_S3\` to its API endpoint. Use a private bucket with
-read and write access under \`share/\`.
+SharkBay uses the project's protocol identity and built-in sharing service.
+The host needs Node.js 18 or later. Files can be up to 5 MiB. The service signs
+the transfer, so the host needs no storage credentials or AWS CLI.
 
 ## When To Create Or Update A Task
 
