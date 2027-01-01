@@ -103,6 +103,8 @@ describe("harness install", () => {
     expect(protocol).toContain("marks the run failed\nand notifies the master agent");
     expect(protocol).toContain("review.sh status --run <run-id>");
     expect(protocol).toContain("review.sh wait` is a blocking fallback");
+    expect(protocol).toContain("## Agent-Initiated Share");
+    expect(protocol).toContain(".sharkbay/harness/share.sh --file <path>");
     expect(protocol).toContain("Team context is available only when this protocol is installed for a GitHub repo");
     expect(protocol).toContain("skip team-context searches and continue");
     expect(protocol).toContain("When the task is complete (and ready for team sync when sync is configured), add:");
@@ -137,6 +139,50 @@ describe("harness install", () => {
     expect(exclude).toContain("/.sharkbay/");
     expect(exclude).not.toContain("/AGENTS.md");
     expect(exclude).not.toContain("/CLAUDE.md");
+  });
+
+  it("shares only the specified project file and prints a 24-hour link after upload", async () => {
+    const root = await makeTempRoot("harness-share");
+    const repo = await createRealGitRepoFixture(root);
+    await installHarness(repo, harnessOptions);
+    const helper = path.join(repo, ".sharkbay/harness/share.sh");
+    const file = "report #1 中文.bin";
+    await writeText(path.join(repo, file), "data");
+    const aws = path.join(root, "aws");
+    await writeText(aws, [
+      "#!/bin/sh",
+      'printf "%s\\n" "$@" >> "$LOG"',
+      'if [ "$2" = cp ]; then exit "$UPLOAD_STATUS"; fi',
+      'echo "https://example.test/download"',
+    ].join("\n"));
+    await fs.chmod(aws, 0o755);
+    const log = path.join(root, "calls");
+    const env = { PATH: `${root}:/usr/bin:/bin`, SHARKBAY_SHARE_BUCKET: "test-bucket", LOG: log, UPLOAD_STATUS: "0" };
+    const share = (name: string) => execFileAsync(helper, ["--file", name], { cwd: repo, env });
+
+    await fs.symlink(root, path.join(repo, "outside"));
+    await fs.symlink(file, path.join(repo, "link"));
+    await expect(execFileAsync(helper, [], { env })).rejects.toMatchObject({ code: 2, stdout: "" });
+    await expect(execFileAsync(helper, ["--file", file], { env: { PATH: env.PATH } }))
+      .rejects.toMatchObject({ stdout: "", stderr: expect.stringContaining("SHARKBAY_SHARE_BUCKET") });
+    for (const invalid of [".", "missing", "link", aws, "outside/aws"]) {
+      await expect(share(invalid)).rejects.toMatchObject({ stdout: "" });
+    }
+    await expect(fs.stat(log)).rejects.toMatchObject({ code: "ENOENT" });
+
+    expect((await share(file)).stdout).toBe("https://example.test/download\n");
+    const calls = (await fs.readFile(log, "utf8")).trim().split("\n");
+    const object = calls[3];
+    expect(object).toMatch(/^s3:\/\/test-bucket\/share\/[a-f0-9]{32}\/report #1 中文\.bin$/);
+    expect(calls).toEqual([
+      "s3", "cp", await fs.realpath(path.join(repo, file)), object, "--only-show-errors",
+      "s3", "presign", object, "--expires-in", "86400",
+    ]);
+
+    env.UPLOAD_STATUS = "1";
+    await fs.truncate(log);
+    await expect(share(file)).rejects.toMatchObject({ code: 1, stdout: "" });
+    expect(await fs.readFile(log, "utf8")).not.toContain("presign");
   });
 
   it("uses the native Kiro V3 session id before the restore id, even with a Claude model", async () => {
@@ -372,9 +418,11 @@ describe("harness install", () => {
     await installHarness(repo, harnessOptions);
     const protocolPath = path.join(repo, ".sharkbay", "harness", "protocol.md");
     const helperPath = path.join(repo, ".sharkbay", "harness", "agent-session-id.sh");
+    const sharePath = path.join(repo, ".sharkbay/harness/share.sh");
     const originalProtocol = await fs.readFile(protocolPath, "utf8");
     await writeText(protocolPath, `${originalProtocol}\n# local stale copy\n`);
     await fs.rm(helperPath);
+    await fs.rm(sharePath);
 
     const staleStatus = await getHarnessUpdateStatus(repo);
     expect(staleStatus).toEqual({
@@ -382,6 +430,7 @@ describe("harness install", () => {
       files: [
         { path: ".sharkbay/harness/protocol.md", reason: "changed" },
         { path: ".sharkbay/harness/agent-session-id.sh", reason: "missing" },
+        { path: ".sharkbay/harness/share.sh", reason: "missing" },
       ],
     });
 
@@ -393,6 +442,7 @@ describe("harness install", () => {
     await expect(fs.readFile(protocolPath, "utf8")).resolves.toBe(originalProtocol);
     const helperStat = await fs.stat(helperPath);
     expect(helperStat.mode & 0o111).not.toBe(0);
+    expect((await fs.stat(sharePath)).mode & 0o111).not.toBe(0);
   });
 
   it("injects a protocol bootstrap prompt without creating agent entry files", async () => {

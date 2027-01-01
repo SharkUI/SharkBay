@@ -45,6 +45,7 @@ const legacyHarnessFingerprints: Readonly<Record<string, readonly string[]>> = {
     "9a64f1a6ea86e6dcc2f52449affe20bd36088c41366e5abd161178f7f3d19c0d",
     "cf23bec7ee1a2797e760022c53c40885ac577f1e1890ec363d40a561bf0567c9",
   ],
+  ".sharkbay/harness/share.sh": [],
 };
 const AGENT_SESSION_ID_SCRIPT = [
   "#!/bin/sh",
@@ -250,6 +251,28 @@ const ARTIFACT_SCRIPT = [
   "",
   "exec \"$client\" \"artifact-$command\" \"$@\" --repo \"$repo_root\"",
 ].join("\n") + "\n";
+
+const SHARE_SCRIPT = [
+  "#!/bin/sh",
+  "set -eu",
+  "",
+  "[ \"$#\" -eq 2 ] && [ \"$1\" = \"--file\" ] || { echo 'Usage: share.sh --file <path>' >&2; exit 2; }",
+  ": \"${SHARKBAY_SHARE_BUCKET:?Set SHARKBAY_SHARE_BUCKET to the destination S3 bucket}\"",
+  "command -v aws >/dev/null || { echo 'Share requires AWS CLI v2' >&2; exit 1; }",
+  "",
+  "root=\"$(CDPATH= cd -P \"$(dirname \"$0\")/../..\" && pwd -P)\"",
+  "case \"$2\" in /*) file=\"$2\" ;; *) file=\"$root/$2\" ;; esac",
+  "case \"$file\" in *[[:cntrl:]]*) echo 'Invalid file path' >&2; exit 1 ;; esac",
+  "[ -f \"$file\" ] && [ ! -L \"$file\" ] || { echo 'Share requires one regular file' >&2; exit 1; }",
+  "file=\"$(realpath \"$file\")\"",
+  "case \"$file\" in \"$root\"/*) ;; *) echo 'Share requires a file inside this project' >&2; exit 1 ;; esac",
+  "",
+  "id=\"$(openssl rand -hex 16)\"",
+  "object=\"s3://$SHARKBAY_SHARE_BUCKET/share/$id/${file##*/}\"",
+  "aws s3 cp \"$file\" \"$object\" --only-show-errors",
+  "exec aws s3 presign \"$object\" --expires-in 86400",
+].join("\n") + "\n";
+
 const BOOTSTRAP_INTRO = [
   "I'm working in SharkBay Task Protocol mode for this project.",
   "Please read `.sharkbay/harness/protocol.md` first and follow it for the rest of this session.",
@@ -522,6 +545,11 @@ function managedHarnessFiles(options: ProtocolOptions): ManagedHarnessFile[] {
     {
       path: ".sharkbay/harness/review.sh",
       content: REVIEW_SCRIPT,
+      executable: true,
+    },
+    {
+      path: ".sharkbay/harness/share.sh",
+      content: SHARE_SCRIPT,
       executable: true,
     },
   ];
@@ -1099,6 +1127,24 @@ Cancel an unneeded run with:
 
 \`review.sh wait\` is a blocking fallback for scripted workflows. Do not use it
 for the normal interactive flow.
+
+## Agent-Initiated Share
+
+Share a file only when the user explicitly requests it. Run this command from
+the project root.
+
+\`.sharkbay/harness/share.sh --file <path>\`
+
+Quote paths with spaces. Supply one regular file inside the project, such as
+\`.sharkbay/artifacts/demo.html\`. The command uploads just that file to S3 and
+prints a presigned download URL on success. Return the URL directly to the user.
+Anyone with the link can read the file for up to 24 hours. Expiration does not
+delete the object. Keep signed URLs and credentials out of task files and Git.
+
+The host needs \`realpath\`, OpenSSL and AWS CLI v2 with credentials and region configured, plus
+\`SHARKBAY_SHARE_BUCKET\` set to the bucket name. For S3-compatible storage,
+set \`AWS_ENDPOINT_URL_S3\` to its API endpoint. Use a private bucket with
+read and write access under \`share/\`.
 
 ## When To Create Or Update A Task
 
