@@ -5,6 +5,10 @@ export const maxPromptImageBytes = 8 * 1024 * 1024;
 export const maxPromptAttachmentTotalBytes = 64 * 1024 * 1024;
 export const maxPromptAttachments = 4;
 
+export function isWebImageOnlyAgent(agentId?: string): boolean {
+  return agentId === "kiro" || agentId === "claude";
+}
+
 export function promptAttachmentImageType(name: string, type: string): "image/png" | "image/jpeg" | undefined {
   const filename = name.toLowerCase();
   if (type === "image/png" || filename.endsWith(".png")) return "image/png";

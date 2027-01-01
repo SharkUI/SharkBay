@@ -489,7 +489,7 @@ describe("local Web runtime end to end", () => {
       await response.arrayBuffer();
     }
   });
-  it.each(["codex", "kiro"])("pastes images and submits attachments to a controlled %s PTY", async (agentId) => {
+  it.each(["codex", "kiro", "claude"])("pastes images and submits attachments to a controlled %s PTY", async (agentId) => {
     const owner = await connect();
     const observer = await connect();
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGM4EWhCU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAHWBNEy+MpZVAAAAAElFTkSuQmCC", "base64");
@@ -514,7 +514,23 @@ describe("local Web runtime end to end", () => {
     await writeFile(path.join(project, "clipboard-fixture.cjs"), `
       process.stdin.setRawMode(true);
       process.stdout.write("\\x1b[?2004hCLIPBOARD_FIXTURE_READY\\n");
-      process.stdin.on("data", chunk => process.stdout.write("CLIPBOARD_FIXTURE_INPUT " + JSON.stringify(chunk.toString()) + "\\n"));
+      let images = 0, ready = 0;
+      process.stdin.on("data", chunk => {
+        const data = chunk.toString();
+        process.stdout.write("\\r\\nCLIPBOARD_FIXTURE_INPUT " + JSON.stringify(data) + "\\r\\n");
+        if (${agentId === "claude"}) {
+          // Claude loads pasted paths asynchronously. Enter before the last marker loses images.
+          for (const _ of data.matchAll(/\\.png\\x1b\\[201~/g)) {
+            images++;
+            setTimeout(() => {
+              ready++;
+              const markers = Array.from({ length: ready }, (_, i) => "[Image #" + (i + 1) + "]");
+              process.stdout.write("\\r\\n❯ " + markers.join("\\r\\n  "));
+            }, 75 * (images - ready));
+          }
+          if (data.includes("\\r") && ready !== images) process.stdout.write("EARLY_ENTER\\r\\n");
+        }
+      });
     `);
     // Exercise the PTY protocol without depending on a locally installed agent.
     const { result: session } = await command(owner, "terminal.create", {
@@ -538,7 +554,7 @@ describe("local Web runtime end to end", () => {
       const prompt = "Describe the attachments\n第二行";
       const webAuth = { "X-SharkBay-Client": owner.clientId };
       const observerAuth = { "X-SharkBay-Client": observer.clientId };
-      if (agentId === "kiro") {
+      if (agentId === "kiro" || agentId === "claude") {
         const imagePath = /^\x1b\[200~([^\x1b]+\.png)\x1b\[201~$/.exec(pasted)?.[1];
         expect(path.isAbsolute(imagePath!)).toBe(true);
         expect(await readFile(imagePath!)).toEqual(png);
@@ -550,8 +566,27 @@ describe("local Web runtime end to end", () => {
         expect(input?.[2]).toBe(prompt);
         expect(await readFile(input![1]!)).toEqual(png);
         expect((await submit(owner.origin, webAuth, session.id, randomUUID(), "", [imageFile])).status).toBe(200);
-        const imageOnly = await waitFor(() => terminalInput().slice(pasted.length + sent.length) || undefined);
+        const imageOnly = await waitFor(() => terminalInput().endsWith("\r") ? terminalInput().slice(pasted.length + sent.length) || undefined : undefined);
         expect(imageOnly).toMatch(/^\x1b\[200~[^\x1b]+\.png\x1b\[201~\r$/);
+        if (agentId === "claude") {
+          const before = terminalInput().length;
+          expect((await submit(owner.origin, webAuth, session.id, randomUUID(), prompt, [imageFile, imageFile])).status).toBe(200);
+          const multi = await waitFor(() => terminalInput().slice(before).endsWith("\r") ? terminalInput().slice(before) : undefined);
+          expect(multi.match(/\.png\x1b\[201~/g)).toHaveLength(2);
+          expect(multi.endsWith(`\x1b[200~${prompt}\x1b[201~\r`)).toBe(true);
+          expect(owner.messages.some((message) => message.payload?.data?.includes("EARLY_ENTER"))).toBe(false);
+
+          const offset = terminalInput().length;
+          const missing = vi.spyOn(runtime.terminals, "claudeDraftImageCount").mockReturnValue(0);
+          try {
+            const pending = submit(owner.origin, webAuth, session.id, randomUUID(), prompt, [imageFile]);
+            await waitFor(() => terminalInput().slice(offset) || undefined);
+            expect((await paste(owner, session.id)).status).toBe(409);
+            await command(observer, "terminal.claim", { sessionId: session.id });
+            expect((await pending).status).toBe(409);
+            expect(terminalInput().slice(offset)).toMatch(/^\x1b\[200~[^\x1b]+\.png\x1b\[201~$/);
+          } finally { missing.mockRestore(); }
+        }
         return;
       }
       const imageUrl = /^\x1b\[200~(file:\/\/.+\.png)\x1b\[201~$/.exec(pasted)?.[1];

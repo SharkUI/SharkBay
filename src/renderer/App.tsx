@@ -23,7 +23,7 @@ import { colorSchemes, getColorScheme } from "./color-schemes";
 import { promptSearchKeys } from "./prompt-search";
 import type { CaffeinateMode, CaffeinateStatus } from "../shared/caffeinate";
 import { codexActivityWithHook, readCodexScreenActivity } from "../shared/codex-input-state";
-import { maxPromptAttachments, promptAttachmentImageType, promptAttachmentSizeError } from "../shared/application-api";
+import { isWebImageOnlyAgent, maxPromptAttachments, promptAttachmentImageType, promptAttachmentSizeError } from "../shared/application-api";
 import { buildAgentSessionRestoreCommand, inferAgentSessionRestoreAgent, type AgentSessionRestoreCommand } from "../shared/agent-session-restore";
 import { hasSessionHooks } from "../shared/session-hooks";
 import type {
@@ -2918,7 +2918,7 @@ function XTermSurface({ active, focusRequest, onResize, onCloseSearch, onError, 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const runtime = getBridge().runtime;
   const { terminal, session: { id: sessionId } } = tab;
-  const attachImage = tab.session.agentId === "codex" || tab.session.agentId === "kiro" ? runtime?.attachClipboardImage : undefined;
+  const attachImage = tab.session.agentId === "codex" || isWebImageOnlyAgent(tab.session.agentId) ? runtime?.attachClipboardImage : undefined;
   const localCodexMouse = runtime?.host === "web" && tab.session.agentId === "codex"
     && /^(Linux|Mac)/.test(navigator.platform) && !window.matchMedia("(pointer: coarse)").matches;
   const selecting = useRef(false);
@@ -6916,8 +6916,8 @@ function PromptInputBar({
   const setValue = (next: string) => setDrafts((current) => ({ ...current, [draftKey]: next }));
   const isAgentSession = Boolean(agentId);
   const runtime = getBridge().runtime;
-  const kiroWeb = agentId === "kiro" && runtime?.host === "web";
-  const submitAttachmentPrompt = codexTerminal || kiroWeb ? runtime?.submitAttachmentPrompt : undefined;
+  const imagesOnly = isWebImageOnlyAgent(agentId) && runtime?.host === "web";
+  const submitAttachmentPrompt = codexTerminal || imagesOnly ? runtime?.submitAttachmentPrompt : undefined;
   const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, { files: File[]; error?: string; sending?: boolean }>>({});
   const attachmentDraft = attachmentDrafts[draftKey];
   const attachedFiles = attachmentDraft?.files ?? [];
@@ -7055,7 +7055,7 @@ function PromptInputBar({
     if (!canSend || !submitAttachmentPrompt || !files.length || attachmentRequests.current.get(draftKey)?.sending) return;
     setAttachmentDrafts((current) => {
       const existing = current[draftKey]?.files ?? [];
-      if (kiroWeb && files.some((file) => !promptAttachmentImageType(file.name, file.type))) {
+      if (imagesOnly && files.some((file) => !promptAttachmentImageType(file.name, file.type))) {
         return { ...current, [draftKey]: { files: existing, error: "Paste a PNG or JPEG image." } };
       }
       const next = [...existing, ...files];

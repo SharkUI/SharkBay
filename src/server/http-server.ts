@@ -4,11 +4,12 @@ import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { WebSocketServer, WebSocket } from "ws";
 import type { ApplicationRuntime } from "../runtime/application-runtime.js";
-import { ApplicationError, maxPromptAttachmentTotalBytes, maxPromptAttachments, maxPromptImageBytes, promptAttachmentImageType, promptAttachmentSizeError, promptImageTypes, runtimeCapabilities, type ApplicationResponse } from "../shared/application-api.js";
+import { ApplicationError, isWebImageOnlyAgent, maxPromptAttachmentTotalBytes, maxPromptAttachments, maxPromptImageBytes, promptAttachmentImageType, promptAttachmentSizeError, promptImageTypes, runtimeCapabilities, type ApplicationResponse } from "../shared/application-api.js";
 import type { TerminalSession } from "../shared/types.js";
 import { applicationEvents } from "../shared/application-events.js";
 import { isPathInside } from "../main/path-safety.js";
@@ -47,6 +48,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
   const auth = new SessionAuth();
   const clients = new Map<string, Client>();
   const desktopAttachmentClients = new Map<string, string>();
+  const pendingClaudeImages = new Set<string>();
   const requests = new Map<string, { body: string; promise: Promise<unknown>; expires: number }>();
   const ws = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024, perMessageDeflate: false });
   const staticRoot = await realpath(options.staticRoot);
@@ -127,7 +129,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
       const basename = path.basename(name.replaceAll("\\", "/")).replace(/[\u0000-\u001f\u007f]/g, "_");
       const extension = path.extname(basename).toLowerCase();
       const imageType = promptAttachmentImageType(name, type);
-      if (agentId === "kiro" && !imageType) throw new ApplicationError("INVALID_CONTENT_TYPE", "Paste a PNG or JPEG image", 415);
+      if (isWebImageOnlyAgent(agentId) && !imageType) throw new ApplicationError("INVALID_CONTENT_TYPE", "Paste a PNG or JPEG image", 415);
       const png = imageType === "image/png";
       const jpeg = imageType === "image/jpeg";
       const signature = png ? pngSignature : jpeg ? jpegSignature : null;
@@ -149,14 +151,34 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
       client.assertConnected();
       runtime.terminals.assertControl(sessionId, client.id);
       if (!runtime.terminals.acceptsBracketedPaste(sessionId)) throw new ApplicationError("TERMINAL_NOT_READY", "Wait for the terminal to finish opening, then try again", 409);
-      // Kiro recognizes pasted absolute paths as image attachments and treats file URLs as plain text.
       const paste = (text: string) => `\x1b[200~${text.replaceAll("\x1b[201~", "")}\x1b[201~`;
-      const imageInput = imagePaths.map((imagePath) => paste(agentId === "kiro" ? imagePath : pathToFileURL(imagePath).href)).join("");
+      const imageInput = imagePaths.map((imagePath) => paste(agentId === "codex" ? pathToFileURL(imagePath).href : imagePath)).join("");
       const references = filePaths.length ? `Attached files (local paths):\n${filePaths.map((filePath) => `- ${JSON.stringify(filePath)}`).join("\n")}` : "";
       const text = [prompt, references].filter(Boolean).join("\n\n");
       const promptInput = prompt === undefined ? "" : `${text ? paste(text) : ""}\r`;
-      if (!await runtime.core.inputTerminal({ sessionId, data: imageInput + promptInput })) {
-        throw new ApplicationError("UNKNOWN_TERMINAL", "Terminal session no longer exists", 404);
+      const write = async (data: string) => {
+        if (!await runtime.core.inputTerminal({ sessionId, data })) {
+          throw new ApplicationError("UNKNOWN_TERMINAL", "Terminal session no longer exists", 404);
+        }
+      };
+      if (agentId !== "claude") return await write(imageInput + promptInput);
+
+      // Claude loads images asynchronously. Enter in the same write submits only the text.
+      if (pendingClaudeImages.has(sessionId)) throw new ApplicationError("TERMINAL_NOT_READY", "Wait for Claude to finish attaching images", 409);
+      pendingClaudeImages.add(sessionId);
+      try {
+        const expected = runtime.terminals.claudeDraftImageCount(sessionId) + imagePaths.length;
+        await write(imageInput);
+        const deadline = Date.now() + 5000;
+        while (runtime.terminals.claudeDraftImageCount(sessionId) < expected) {
+          if (Date.now() >= deadline) throw new ApplicationError("TERMINAL_NOT_READY", "Claude did not confirm all images. Check the terminal draft before retrying.", 409);
+          await delay(25);
+          client.assertConnected();
+          runtime.terminals.assertControl(sessionId, client.id);
+        }
+        if (promptInput) await write(promptInput);
+      } finally {
+        pendingClaudeImages.delete(sessionId);
       }
     } catch (error) {
       await rm(directory, { recursive: true, force: true }).catch(() => {});
@@ -245,7 +267,7 @@ export async function createWebServer(runtime: ApplicationRuntime, options: {
           controller.assertConnected();
           runtime.terminals.assertControl(sessionId, controller.id);
           const terminal = await runtime.requireTerminal(sessionId);
-          const supported = terminal.agentId === "codex" || (!desktop && terminal.agentId === "kiro");
+          const supported = terminal.agentId === "codex" || (!desktop && isWebImageOnlyAgent(terminal.agentId));
           if (!supported || terminal.status !== "running") throw new ApplicationError("INVALID_TERMINAL", "Open a running terminal that supports attachments", 409);
           if (attachmentPrompt) await submitAttachmentPrompt(req, controller, terminal);
           else {

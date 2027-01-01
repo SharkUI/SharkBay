@@ -75,6 +75,18 @@ export class TerminalState {
   codexActivity(sessionId: string) { return this.screens.get(sessionId)?.codexActivity ?? null; }
   owner(sessionId: string): string | null { return this.owners.get(sessionId) ?? null; }
   acceptsBracketedPaste(sessionId: string): boolean { return this.screen(sessionId).terminal.modes.bracketedPasteMode; }
+  claudeDraftImageCount(sessionId: string): number {
+    const buffer = this.screen(sessionId).terminal.buffer.active;
+    // Claude wraps even inside an image marker on narrow terminals. Ignore earlier turns.
+    let draft = "";
+    for (let row = buffer.cursorY; row >= 0; row--) {
+      const line = buffer.getLine(buffer.baseY + row)?.translateToString(true) ?? "";
+      if (/^\s*─{3}/.test(line)) break;
+      draft = line.trim() + draft;
+      if (/^\s*❯/.test(line)) return draft.match(/\[Image\s*#\d+\]/g)?.length ?? 0;
+    }
+    return 0;
+  }
   claim(sessionId: string, clientId: string): { ownerId: string } {
     this.screen(sessionId);
     this.owners.set(sessionId, clientId);
