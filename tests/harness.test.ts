@@ -107,6 +107,7 @@ describe("harness install", () => {
     expect(protocol).toContain("review.sh wait` is a blocking fallback");
     expect(protocol).toContain("## Agent-Initiated Share");
     expect(protocol).toContain(".sharkbay/harness/share.sh --file <path>");
+    expect(protocol).toContain("30 days from creation");
     expect(protocol).toContain("Team context is available only when this protocol is installed for a GitHub repo");
     expect(protocol).toContain("skip team-context searches and continue");
     expect(protocol).toContain("When the task is complete (and ready for team sync when sync is configured), add:");

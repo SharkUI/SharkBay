@@ -1157,10 +1157,10 @@ the project root.
 \`.sharkbay/harness/share.sh --file <path>\`
 
 Quote paths with spaces. Supply one regular file inside the project, such as
-\`.sharkbay/artifacts/demo.html\`. The command uploads just that file to S3 and
-prints a presigned download URL on success. Return the URL directly to the user.
-Anyone with the link can read the file for up to 24 hours. Expiration does not
-delete the object. Keep signed URLs and credentials out of task files and Git.
+\`.sharkbay/artifacts/demo.html\`. The command uploads just that file and prints
+a share URL on success. Return the URL directly to the user. Anyone with the
+link can access the file for 30 days from creation. Expiration does not delete
+the object. Keep share URLs and credentials out of task files and Git.
 
 SharkBay uses the project's protocol identity and built-in sharing service.
 The host needs Node.js 18 or later. Files can be up to 5 MiB. The service signs

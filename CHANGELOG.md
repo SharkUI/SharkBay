@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- New and existing `share.sh` file pages now support preview and download for 30 days from link creation.
+
 ## [1.1.0] — 2027-01-01
 
 - Paste PNG and JPEG images into Claude Code and Kiro CLI from a remote WebUI. Stage images in the prompt bar or paste directly into the terminal without sending. Claude Code waits for image attachments before submitting the prompt.
