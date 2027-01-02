@@ -26,7 +26,7 @@ On a new supported Agent launch, SharkBay prepares the local `.sharkbay` harness
 
 Task Protocol does not replace Git commits or code review. It gives humans and agents a compact local record of current work, verification, files touched, and future context.
 
-SharkBay automatically registers status hooks when it launches a supported Agent CLI. Users can disable them per agent in SharkBay. The CLI’s own trust and settings still apply. SharkBay uses session configuration where available. Reasonix gets managed entries in its user settings. Kiro V3 gets one standalone hooks file, and Kiro V2 gets hooks in the selected profile or a SharkBay profile based on Kiro’s built-in default. OpenCode uses a session plugin where available and otherwise gets one auto-discovered user plugin.
+SharkBay automatically registers status hooks when it launches a supported Agent CLI. Users can disable them per agent in SharkBay. The CLI’s own trust and settings still apply. SharkBay uses session configuration where available. dsh-TUI reports status directly through OSC 7501 in its terminal. Disabling status for dsh-TUI sets `DSH_TUI_PROGRAM_STATUS=0` for that launch. Kiro V3 gets one standalone hooks file, and Kiro V2 gets hooks in the selected profile or a SharkBay profile based on Kiro’s built-in default. OpenCode uses a session plugin where available and otherwise gets one auto-discovered user plugin.
 
 ## Product Boundaries
 

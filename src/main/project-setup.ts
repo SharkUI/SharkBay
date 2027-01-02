@@ -16,5 +16,5 @@ export async function readProjectSetupStatus(repoPath: string, connectors: Map<s
       ? !disabledSessionHooks.includes(id)
       : await connector.status(expectedHookCliPath) === "installed"] as const)),
   ]);
-  return { github, harness, hooks: Object.fromEntries(hookEntries) };
+  return { github, harness, hooks: { ...Object.fromEntries(hookEntries), "dsh-tui": !disabledSessionHooks.includes("dsh-tui") } };
 }

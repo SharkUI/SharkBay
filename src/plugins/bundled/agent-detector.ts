@@ -35,7 +35,7 @@ const agentDefinitions = [
   { id: "claude", command: "claude" },
   { id: "gemini", command: "gemini" },
   { id: "kiro", command: "kiro-cli" },
-  { id: "reasonix", command: "reasonix" },
+  { id: "dsh-tui", command: "dsh-tui" },
   { id: "qwen", command: "qwen" },
   { id: "opencode", command: "opencode" },
   { id: "cursor", command: "cursor-agent" },
@@ -47,11 +47,16 @@ export async function detectAgentTools(
 ): Promise<ToolProfile[]> {
   const includeVersions = options.includeVersions ?? true;
   return Promise.all(agentDefinitions.map(async (agent): Promise<ToolProfile> => {
-    const executablePath = await ctx.which(agent.command);
+    let command = agent.command;
+    let executablePath = await ctx.which(command);
+    if (!executablePath && agent.id === "dsh-tui") {
+      executablePath = await ctx.which("dst");
+      if (executablePath) command = "dst";
+    }
     const version = includeVersions && executablePath ? await readVersion(ctx, executablePath) : null;
     return {
       id: agent.id,
-      command: agent.command,
+      command,
       available: Boolean(executablePath),
       path: executablePath,
       version,
@@ -92,7 +97,7 @@ export function createAgentInstallRecipes(): InstallRecipe[] {
       }],
       verification: { command: "kiro-cli", args: ["--version"] },
     },
-    npmGlobalRecipe("reasonix", "Install Reasonix with npm", "npm install -g reasonix"),
+    npmGlobalRecipe("dsh-tui", "Install dsh-TUI with npm", "npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui"),
     npmGlobalRecipe("qwen", "Install Qwen Code with npm", "npm install -g @qwen-code/qwen-code"),
     npmGlobalRecipe("opencode", "Install OpenCode with npm", "npm install -g opencode-ai"),
     {

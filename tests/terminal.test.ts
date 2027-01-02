@@ -229,7 +229,7 @@ describe("terminal cwd validation", () => {
       updatedAt: "2026-05-06",
     });
 
-    const keys = ["CODEX_THREAD_ID", "KIRO_SESSION_ID", "SHARKBAY_RESTORED_SESSION_ID", "SHARKBAY_SESSION_ID"];
+    const keys = ["CODEX_THREAD_ID", "KIRO_SESSION_ID", "DSH_SESSION_ID", "DSH_TUI_RESUME_SESSION", "SHARKBAY_RESTORED_SESSION_ID", "SHARKBAY_SESSION_ID"];
     const restoredId = "33333333-3333-4333-8333-333333333333";
     const capture = path.join(root, "environment.json");
     const script = path.join(root, "capture.cjs");
@@ -251,6 +251,8 @@ describe("terminal cwd validation", () => {
         const { env, args } = JSON.parse(await fs.readFile(capture, "utf8"));
         expect(env.CODEX_THREAD_ID).toBeUndefined();
         expect(env.KIRO_SESSION_ID).toBeUndefined();
+        expect(env.DSH_SESSION_ID).toBeUndefined();
+        expect(env.DSH_TUI_RESUME_SESSION).toBeUndefined();
         expect(env.SHARKBAY_SESSION_ID).toBeUndefined();
         expect(env.SHARKBAY_RESTORED_SESSION_ID).toBe(restore ? restoredId : undefined);
         expect(env.SHARKBAY_TERMINAL_SESSION_ID).toBe(session.id);

@@ -34,11 +34,11 @@ describe("ArtifactRunManager", () => {
       taskId: task.taskId,
       parentTerminalSessionId: "term-parent",
     });
-    expect(started.run.agentId).toBe("reasonix");
+    expect(started.run.agentId).toBe("dsh-tui");
     expect(started.run.status).toBe("running");
     expect(created[0]).toMatchObject({
-      agentId: "reasonix",
-      initialCommand: "'/usr/local/bin/reasonix'",
+      agentId: "dsh-tui",
+      initialCommand: "'/usr/local/bin/dsh-tui'",
       artifact: {
         taskId: task.taskId,
         artifactPath: started.run.artifactPath,
@@ -118,13 +118,13 @@ function managerDeps(
     scanTasks: async () => [task],
     listAgentClis: async () => [
       { id: "opencode", label: "OpenCode", command: "opencode", executablePath: "/usr/local/bin/opencode", shortLabel: "OC" },
-      { id: "reasonix", label: "Reasonix", command: "reasonix", executablePath: "/usr/local/bin/reasonix", shortLabel: "Rx" },
+      { id: "dsh-tui", label: "dsh-TUI", command: "dsh-tui", executablePath: "/usr/local/bin/dsh-tui", shortLabel: "DS" },
     ],
     createTerminal: async (input) => {
       created.push(input);
       return artifactSession(input.cwdUri, input.agentId);
     },
-    inspectTerminal: async () => ({ session: parentSession(repo, "reasonix"), projectRoot: repo, hasPendingInput: false }),
+    inspectTerminal: async () => ({ session: parentSession(repo, "dsh-tui"), projectRoot: repo, hasPendingInput: false }),
     notifyTerminal,
     reserveArtifactPath: async (_repoPath, taskId) => {
       const relative = `.sharkbay/artifacts/${taskId.split("-")[0]}-TEST01.html`;

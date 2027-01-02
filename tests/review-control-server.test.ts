@@ -67,7 +67,7 @@ describe("ReviewControlServer", () => {
       const artifactStart = await execFileAsync(server.clientPath, [
         "artifact-start",
         "--repo", "/tmp/project",
-        "--agent", "reasonix",
+        "--agent", "dsh-tui",
         "--task-id", "TASK01-u1-m1",
       ], { env: { ...process.env, SHARKBAY_TERMINAL_SESSION_ID: "term-parent" } });
       expect(JSON.parse(artifactStart.stdout)).toEqual({ id: "review-test", status: "running" });
@@ -76,7 +76,7 @@ describe("ReviewControlServer", () => {
         params: {
           repoPath: "/tmp/project",
           taskId: "TASK01-u1-m1",
-          agentId: "reasonix",
+          agentId: "dsh-tui",
           parentTerminalSessionId: "term-parent",
         },
       }));

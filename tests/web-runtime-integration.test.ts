@@ -334,17 +334,40 @@ describe("local Web runtime end to end", () => {
     }
   }, 10000);
 
-  it("registers managed Reasonix and Kiro hooks before launching and preserves user settings", async () => {
+  it("reads dsh-TUI terminal status and scopes opt-out to that launch", async () => {
+    const browser = await connect();
+    const agentId = "dsh-tui";
+    const repoPath = path.join(project, agentId);
+    const cwdUri = toLocalProjectUri(repoPath);
+    await mkdir(repoPath);
+    await writeFile(path.join(repoPath, "fixture.sh"),
+      'printf "\\033]7501;state=blocked:kind=permission:app=dsh-tui\\033\\\\"\nprintf "%s\\n" "$DSH_TUI_PROGRAM_STATUS" "$@" > "$1"\n');
+    try {
+      vi.stubEnv("DSH_TUI_PROGRAM_STATUS", "1");
+      const launch = await command(browser, "terminal.create", { cwdUri, agentId, initialCommand: "sh fixture.sh on" });
+      expect(launch.ok).toBe(true);
+      await waitFor(() => browser.messages.find(m => m.name === "agents:status" && m.payload.terminalSessionId === launch.result.id && m.payload.hookState === "waiting"));
+      expect(await readFile(path.join(repoPath, "on"), "utf8")).toContain("1\non\n--\nI'm working in SharkBay");
+      expect((await command(browser, "agents.setHooksEnabled", { agentId, enabled: false })).ok).toBe(true);
+      const off = await command(browser, "terminal.create", { cwdUri, agentId, initialCommand: 'sh fixture.sh off --resume session-1; echo "$DSH_TUI_PROGRAM_STATUS" > next' });
+      expect(off.result.statusHooksDisabled).toBe(true);
+      await vi.waitFor(async () => expect(await readFile(path.join(repoPath, "next"), "utf8")).toBe("1\n"));
+      expect(await readFile(path.join(repoPath, "off"), "utf8")).toBe("0\noff\n--resume\nsession-1\n");
+      expect(browser.messages.some(m => m.name === "agents:status" && m.payload.terminalSessionId === off.result.id)).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      await command(browser, "agents.setHooksEnabled", { agentId, enabled: true });
+      runtime.core.closeAllTerminalSessions();
+    }
+  }, 10000);
+
+  it("registers managed Kiro hooks before launching and preserves user settings", async () => {
     const browser = await connect();
     const repoPath = path.join(project, "auto-registered-hooks");
     const kiroHome = path.join(repoPath, "kiro-home");
-    const reasonixHome = path.join(repoPath, "reasonix-home");
     const profile = path.join(kiroHome, "agents", "custom.json");
-    const reasonixSettings = path.join(reasonixHome, "settings.json");
     await mkdir(path.dirname(profile), { recursive: true });
-    await mkdir(path.dirname(reasonixSettings), { recursive: true });
     await writeFile(profile, '{"name":"custom","tools":["fs_read"],"allowedTools":[],"hooks":{"stop":[{"command":"echo user"}]}}');
-    await writeFile(reasonixSettings, '{"theme":"dark","hooks":{"Stop":[{"command":"echo user"}]}}');
     const kiro = path.join(repoPath, "kiro-cli");
     await writeFile(kiro, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "kiro-cli $KIRO_FIXTURE_VERSION"; exit; fi\nprintf "%s\\n" "$SHARKBAY_MANAGED_STATUS_HOOK_AGENT" "$@" > kiro-args\n', { mode: 0o755 });
     const commandPrefix = `'${kiro}' chat`;
@@ -354,15 +377,7 @@ describe("local Web runtime end to end", () => {
     const read = async (file: string) => JSON.parse(await readFile(file, "utf8"));
     try {
       vi.stubEnv("KIRO_HOME", kiroHome);
-      vi.stubEnv("REASONIX_HOME", reasonixHome);
       vi.stubEnv("KIRO_FIXTURE_VERSION", "2.14.1");
-      await launch("reasonix", "true --resume");
-      const reasonix = await read(reasonixSettings);
-      expect(reasonix.theme).toBe("dark");
-      expect(reasonix.hooks.Stop).toEqual([{ command: "echo user" }, expect.objectContaining({ command: expect.stringContaining("--source reasonix --managed-launch") })]);
-      await launch("reasonix", "true --resume");
-      expect(await read(reasonixSettings)).toEqual(reasonix);
-
       await launch("kiro", `${commandPrefix} --agent custom --resume-id session-123`);
       const custom = await read(profile);
       expect(custom.tools).toEqual(["fs_read"]);

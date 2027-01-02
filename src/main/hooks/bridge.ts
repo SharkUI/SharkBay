@@ -107,10 +107,6 @@ process.stdin.on("end", () => {
   try { socketPath = fs.readFileSync(SOCKET_PATH_FILE, "utf8").trim(); } catch { process.exit(0); }
   let parsed;
   try { parsed = JSON.parse(data); } catch { process.exit(0); }
-  const sharkbaySessionId = process.env.SHARKBAY_SESSION_ID || process.env.SHARKBAY_RESTORED_SESSION_ID;
-  if (source === "reasonix" && sharkbaySessionId && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-    parsed = { ...parsed, sharkbaySessionId };
-  }
   const msg = JSON.stringify({ source, payload: parsed, pid: process.ppid, terminalSessionId: process.env.SHARKBAY_TERMINAL_SESSION_ID, launchToken: process.env.SHARKBAY_AGENT_LAUNCH_TOKEN }) + "\\n";
   const conn = net.createConnection(socketPath, () => { conn.end(msg, () => process.exit(0)); });
   conn.on("error", () => process.exit(0));

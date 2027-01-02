@@ -88,7 +88,9 @@ The npm CLI listens on loopback at port `17777` by default. With `--lan`, open `
 
 Launch and manage multiple AI coding agents from one workspace.
 
-Supported agents: **Claude Code** · **Codex** · **Gemini** · **Kiro** · **Reasonix** · **Qwen** · **OpenCode** · **Cursor CLI**
+Supported agents: **Claude Code** · **Codex** · **Gemini** · **Kiro** · **dsh-TUI** · **Qwen** · **OpenCode** · **Cursor CLI**
+
+For [dsh-TUI](https://github.com/ccch1mneyyy/dsh-TUI), SharkBay detects `dsh-tui` or `dst`. Its install action installs both `@deepseek-ai/dsh` and `@deepseek-harness-tui/dsh-tui`. Check the [Node.js and pnpm requirements](https://github.com/ccch1mneyyy/dsh-TUI/blob/main/docs/getting-started.en.md) before first launch.
 
 ### Agent Status
 

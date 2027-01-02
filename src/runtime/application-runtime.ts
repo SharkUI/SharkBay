@@ -41,9 +41,11 @@ export class ApplicationRuntime extends EventEmitter<{ event: [string, unknown] 
       if (!hasSessionHooks(agentId)) return {};
       try {
         const config = await loadRuntimeConfig(this.paths);
-        if (config.disabledSessionHooks?.includes(agentId)) return { disabled: true };
+        const disabled = config.disabledSessionHooks?.includes(agentId);
+        if (agentId === "dsh-tui") return disabled ? { disabled, env: { DSH_TUI_PROGRAM_STATUS: "0" } } : {};
+        if (disabled) return { disabled };
         const hookCli = path.join(this.paths.userDataPath, "bin", "sharkbay-hook");
-        if (agentId !== "kiro" && agentId !== "reasonix"
+        if (agentId !== "kiro"
             && await this.agents.hookConnectors.get(agentId)?.status(hookCli) === "installed") return {};
         return await prepareSessionHookLaunch(agentId, hookCli, launch);
       } catch {

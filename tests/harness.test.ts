@@ -120,8 +120,8 @@ describe("harness install", () => {
     expect(sessionHelperText).toContain("*opencode*)");
     expect(sessionHelperText).toContain(".local\\/share\\/opencode\\/log");
     expect(sessionHelperText).toContain("SHARKBAY_RESTORED_SESSION_ID");
-    expect(sessionHelperText).toContain("*claude*|*gemini*|*qwen*|*reasonix*)");
-    expect(sessionHelperText).toContain("codex|claude|gemini|kiro|opencode|qwen|reasonix");
+    expect(sessionHelperText).toContain("*claude*|*gemini*|*qwen*)");
+    expect(sessionHelperText).toContain("codex|claude|gemini|kiro|opencode|qwen|dsh-tui");
     const artifactHelper = await fs.stat(path.join(repo, ".sharkbay", "harness", "open-artifact.sh"));
     expect(artifactHelper.mode & 0o111).not.toBe(0);
     const artifactHelperText = await fs.readFile(path.join(repo, ".sharkbay", "harness", "open-artifact.sh"), "utf8");
@@ -201,19 +201,17 @@ describe("harness install", () => {
     expect((await run("", "restored")).stdout.trim()).toBe("restored");
   });
 
-  it("resolves Reasonix session id from the launch environment", async () => {
-    const root = await makeTempRoot("harness-reasonix-session");
+  it("uses the native dsh-TUI session id and falls back only to an explicit restore", async () => {
+    const root = await makeTempRoot("harness-dsh-session");
     const repo = await createRealGitRepoFixture(root);
-    const workspace = await fs.realpath(repo);
     await installHarness(repo, harnessOptions);
-
-    const sessionId = "5129eadb-161a-40de-8b6a-764d2176f724";
-    const { stdout } = await execFileAsync("sh", [path.join(repo, ".sharkbay", "harness", "agent-session-id.sh"), "reasonix"], {
-      cwd: workspace,
-      env: { ...process.env, SHARKBAY_RESTORED_SESSION_ID: "", SHARKBAY_SESSION_ID: sessionId },
+    const helper = path.join(repo, ".sharkbay", "harness", "agent-session-id.sh");
+    const run = (agent: string, native: string, restored: string) => execFileAsync("sh", [helper, agent], {
+      cwd: repo, env: { ...process.env, DSH_SESSION_ID: native, SHARKBAY_RESTORED_SESSION_ID: restored, SHARKBAY_SESSION_ID: "unrelated" },
     });
-
-    expect(stdout.trim()).toBe(sessionId);
+    expect((await run("dsh-TUI DeepSeek", "session-abc", "older")).stdout.trim()).toBe("session-abc");
+    expect((await run("dst", "", "restored")).stdout.trim()).toBe("restored");
+    await expect(run("dsh-tui", "", "")).rejects.toMatchObject({ code: 1 });
   });
 
   it("returns restored session id directly from the restore environment", async () => {
@@ -736,10 +734,9 @@ describe("harness install", () => {
       injected: true,
       initialCommand: expect.stringContaining("kiro-cli chat 'I'\\''m working in SharkBay Task Protocol mode"),
     });
-    const reasonixResult = await prepareAgentLaunch(repo, "reasonix", "reasonix");
-    expect(reasonixResult).toMatchObject({
+    await expect(prepareAgentLaunch(repo, "dsh-tui", "dsh-tui")).resolves.toMatchObject({
       injected: true,
-      initialCommand: expect.stringMatching(/^SHARKBAY_SESSION_ID='[^']+' reasonix$/),
+      initialCommand: expect.stringContaining("dsh-tui '--' 'I'\\''m working in SharkBay Task Protocol mode"),
     });
     await expect(prepareAgentLaunch(repo, "opencode", "opencode")).resolves.toMatchObject({
       injected: true,

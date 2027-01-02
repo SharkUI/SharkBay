@@ -10,7 +10,6 @@ import { cursorSessionHookSettings } from "./connectors/cursor.js";
 import { geminiSessionHooks } from "./connectors/gemini.js";
 import { registerKiroLaunchHooks } from "./connectors/kiro.js";
 import { hasOpenCodeUserHook, registerOpenCodeUserHook, writeOpenCodeHookPlugin } from "./connectors/opencode.js";
-import { ReasonixConnector, reasonixHome } from "./connectors/reasonix.js";
 
 export type SessionHookLaunch = { args?: string[]; command?: string; env?: Record<string, string>; disabled?: boolean };
 export type SessionHookCommand = { command: string; cwd: string; env: NodeJS.ProcessEnv };
@@ -23,11 +22,6 @@ export async function prepareSessionHookLaunch(agentId: string, hookCli: string,
   if (agentId === "kiro") {
     const version = await readAgentVersion("kiro-cli", launch);
     return version ? registerKiroLaunchHooks(hookCli, command, cwd, env, version) : {};
-  }
-  if (agentId === "reasonix") {
-    const connector = new ReasonixConnector({ configPath: path.join(reasonixHome(env, cwd), "settings.json") });
-    if (await connector.status(hookCli) !== "installed") await connector.install(hookCli);
-    return {};
   }
   const directory = path.join(path.dirname(path.dirname(hookCli)), "session-hooks", agentId);
   if (agentId === "cursor") {

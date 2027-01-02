@@ -66,7 +66,7 @@ describe("CoreService installTool", () => {
       "claude",
       "gemini",
       "kiro",
-      "reasonix",
+      "dsh-tui",
       "qwen",
       "opencode",
       "cursor",
@@ -96,6 +96,16 @@ describe("CoreService installTool", () => {
       "$ 'codex' '--version'",
       "codex 1.0.0",
     ]));
+  });
+
+  it("installs the DSH engine and dsh-TUI launcher together", async () => {
+    const runtime = await makeTestRuntime("install-tool-dsh-tui");
+    const provider = new InstallTestProvider();
+    const core = new SharkBayCoreService([provider], pluginHostWithAgentPlugin());
+    const result = await core.installTool(runtime, { targetId: "local", recipeId: "dsh-tui.npm.global" });
+    expect(result.verified).toBe(true);
+    expect(provider.commands).toContain("npm install -g @deepseek-ai/dsh @deepseek-harness-tui/dsh-tui");
+    expect(provider.commands).toContain("'dsh-tui' '--version'");
   });
 
   it("runs the Kiro script recipe and verifies the detected command", async () => {
@@ -128,7 +138,7 @@ describe("CoreService installTool", () => {
       "claude",
       "gemini",
       "kiro",
-      "reasonix",
+      "dsh-tui",
       "qwen",
       "opencode",
       "cursor",

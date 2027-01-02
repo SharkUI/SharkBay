@@ -694,7 +694,7 @@ codex
 claude
 gemini
 kiro-cli
-reasonix
+dsh-tui
 qwen
 qwen-code
 opencode

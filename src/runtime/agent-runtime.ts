@@ -9,7 +9,6 @@ import { TerminalApprovalDetector } from "../main/hooks/terminal-approval-detect
 import { ClaudeConnector, CodexConnector, QwenConnector } from "../main/hooks/connectors/claude-family.js";
 import { GeminiConnector } from "../main/hooks/connectors/gemini.js";
 import { KiroConnector } from "../main/hooks/connectors/kiro.js";
-import { ReasonixConnector } from "../main/hooks/connectors/reasonix.js";
 import { OpenCodeConnector } from "../main/hooks/connectors/opencode.js";
 import { CursorConnector } from "../main/hooks/connectors/cursor.js";
 import type { AgentConnector, HookBridgeMessage } from "../main/hooks/types.js";
@@ -41,7 +40,7 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
   const promptStore = new SessionPromptStore(runtime.userDataPath);
   const hookConnectors = new Map<string, AgentConnector>([
     ["claude", new ClaudeConnector()], ["codex", new CodexConnector()], ["qwen", new QwenConnector()],
-    ["reasonix", new ReasonixConnector()], ["gemini", new GeminiConnector()], ["kiro", new KiroConnector()],
+    ["gemini", new GeminiConnector()], ["kiro", new KiroConnector()],
     ["opencode", new OpenCodeConnector()], ["cursor", new CursorConnector()],
   ]);
   for (const connector of hookConnectors.values()) hookStateManager.registerConnector(connector);
@@ -71,7 +70,7 @@ export function createAgentRuntime(runtime: RuntimePaths, core: CoreRuntime, opt
     listenCore("terminalData", (event) => {
       terminalApprovalDetector.feed(event.sessionId, event.data);
       const session = terminalSessions.get(event.sessionId);
-      if (session?.agentId) {
+      if (session?.agentId && !(session.agentId === "dsh-tui" && session.statusHooksDisabled)) {
         let reader = programStatusReaders.get(event.sessionId);
         if (!reader) { reader = new ProgramStatusReader(); programStatusReaders.set(event.sessionId, reader); }
         for (const report of reader.feed(event.data)) hookStateManager.ingestProgramStatus({

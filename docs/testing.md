@@ -22,7 +22,7 @@ Builds and `verify:webui`, `verify:shared` or `scripts/verify-packaged-runtime.m
 - Inject Agent session roots, command resolvers, providers and network clients. Creating a temporary config alone does not prevent discovery of real user sessions or shell initialization.
 - Never run real indexers, model requests, production bot messages or deployment operations as a default test side effect.
 
-`fixture-cleanup.test.ts` verifies both root ownership and the disposal-before-removal hook order. Prompt-store tests use fake time and verify that delayed writes do not recreate a removed fixture. Reasonix status tests use owned fixture paths instead of a shared `/tmp` project.
+`fixture-cleanup.test.ts` verifies both root ownership and the disposal-before-removal hook order. Prompt-store tests use fake time and verify that delayed writes do not recreate a removed fixture. The dsh-TUI integration test uses a local CLI fixture to check terminal status reporting and opt-out.
 
 ## Current verification coverage
 

@@ -42,7 +42,7 @@ When a supported agent is launched from SharkBay and protocol is installed, Shar
 
 - Codex: positional prompt
 - Claude: positional prompt
-- Reasonix: prompt submitted after the interactive TUI starts
+- dsh-TUI accepts `-- <prompt>` in interactive mode. Its shell provides `DSH_SESSION_ID` for task records. SharkBay restores that session with `--resume <id>`.
 - Gemini: `-i <prompt>`
 - Qwen: `-i <prompt>`
 - Kiro: `chat <prompt>`

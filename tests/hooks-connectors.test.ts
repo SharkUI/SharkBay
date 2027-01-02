@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,20 +10,51 @@ import { AgentHookStateManager } from "../src/main/hooks/state-manager.js";
 import { GeminiConnector } from "../src/main/hooks/connectors/gemini.js";
 import { KiroConnector } from "../src/main/hooks/connectors/kiro.js";
 import { CursorConnector } from "../src/main/hooks/connectors/cursor.js";
-import { ReasonixConnector } from "../src/main/hooks/connectors/reasonix.js";
+import { HookBridge } from "../src/main/hooks/bridge.js";
 import { OpenCodeConnector } from "../src/main/hooks/connectors/opencode.js";
 
 describe("hook connectors", () => {
-  it("honors explicitly supplied session configuration and keeps global-only agents out of automatic setup", () => {
+  it("honors explicitly supplied session configuration and keeps terminal status reports out of automatic setup", () => {
     const hookCli = "/tmp/SharkBay profile/bin/sharkbay-hook";
     expect(sessionHookArguments("claude", hookCli, "claude --settings=./local.json")).toEqual([]);
     expect(sessionHookArguments("codex", hookCli, "codex -c 'hooks.Stop=[]'")).toEqual([]);
-    expect(sessionHookArguments("reasonix", hookCli, "reasonix")).toEqual([]);
+    expect(sessionHookArguments("dsh-tui", hookCli, "dsh-tui")).toEqual([]);
     const [flag, payload] = sessionHookArguments("claude", hookCli, "claude --resume fixture");
     expect(flag).toBe("--settings");
     expect(JSON.parse(payload!).hooks.SessionStart).toEqual([
       { hooks: [{ type: "command", command: "'/tmp/SharkBay profile/bin/sharkbay-hook' --source claude" }] },
     ]);
+  });
+
+  it("forwards automatically registered hooks only for the managed Agent launch", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "sb-"));
+    const appDataPath = path.join(root, "app");
+    const bridge = new HookBridge({ socketDir: root });
+    try {
+      await bridge.start(appDataPath);
+      const events: unknown[] = [];
+      bridge.on("event", event => events.push(event));
+      async function send(agent: string) {
+        const helper = spawn(process.execPath, [path.join(appDataPath, "bin", "sharkbay-hook"), "--source", "kiro", "--managed-launch"], {
+          env: {
+            ...process.env, SHARKBAY_DISABLED_STATUS_HOOK_AGENT: "", SHARKBAY_MANAGED_STATUS_HOOK_AGENT: agent,
+            SHARKBAY_TERMINAL_SESSION_ID: "terminal", SHARKBAY_AGENT_LAUNCH_TOKEN: "terminal",
+          },
+        });
+        helper.stdin.end('{"event":"SessionStart"}');
+        await once(helper, "close");
+      }
+      await send("");
+      await send("opencode");
+      expect(events).toEqual([]);
+      const expected = once(bridge, "event");
+      await send("kiro");
+      const [event] = await expected;
+      expect(event).toMatchObject({ source: "kiro", terminalSessionId: "terminal", launchToken: "terminal" });
+    } finally {
+      await bridge.stop();
+      await fs.rm(root, { recursive: true, force: true });
+    }
   });
 
   it("uninstalls every Claude managed event while preserving user hooks and detects extra-event remnants", async () => {
@@ -46,7 +79,7 @@ describe("hook connectors", () => {
       expect(JSON.parse(await fs.readFile(configPath, "utf8"))).toEqual({ hooks: { StopFailure: [user] }, theme: "dark" });
     } finally { await fs.rm(root, { recursive: true, force: true }); }
   });
-  it.each([ClaudeConnector, CodexConnector, QwenConnector, GeminiConnector, KiroConnector, CursorConnector, ReasonixConnector, OpenCodeConnector])("detects hooks targeting an older runtime (%s)", async (Connector) => {
+  it.each([ClaudeConnector, CodexConnector, QwenConnector, GeminiConnector, KiroConnector, CursorConnector, OpenCodeConnector])("detects hooks targeting an older runtime (%s)", async (Connector) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "sharkbay-hook-migration-"));
     const connector = new Connector();
     Object.assign(connector, {

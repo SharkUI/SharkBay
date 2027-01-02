@@ -35,7 +35,7 @@ const initialCommandMaxDelayMs = 900;
 const staleSubmittedCommandMs = 2000;
 const delayedBootstrapWriteMs = 2000;
 const delayedBootstrapSubmitMs = 30;
-const interactiveForegroundProcesses = new Set(["btop", "claude", "codex", "htop", "reasonix", "top"]);
+const interactiveForegroundProcesses = new Set(["btop", "claude", "codex", "dsh-tui", "dst", "htop", "top"]);
 
 type CwdInspector = (pid: number) => Promise<string | null>;
 
@@ -139,7 +139,7 @@ export class TerminalManager extends EventEmitter<TerminalManagerEvents> {
         prepareHarness: !input.review && !input.artifact ? this.prepareHarness : undefined,
       });
       launchWarning = launch.launchWarning;
-      if (launch.injected && (input.agentId === "reasonix" || input.agentId === "opencode")) {
+      if (launch.injected && input.agentId === "opencode") {
         delayedBootstrapPrompt = launch.bootstrapPrompt ?? null;
       }
       initialCommand = launch.initialCommand;
@@ -301,6 +301,8 @@ export class TerminalManager extends EventEmitter<TerminalManagerEvents> {
     // Each terminal owns its agent session; explicit restore commands set their own id.
     delete env.CODEX_THREAD_ID;
     delete env.KIRO_SESSION_ID;
+    delete env.DSH_SESSION_ID;
+    delete env.DSH_TUI_RESUME_SESSION;
     delete env.SHARKBAY_RESTORED_SESSION_ID;
     delete env.SHARKBAY_SESSION_ID;
     return {

@@ -26,6 +26,12 @@ describe("Agent bundled detector", () => {
     };
 
     const patch = await detector.run(ctx);
+    for (const name of ["dsh-tui", "dst"]) {
+      const result = await detector.run({ ...ctx, which: async command => command === name ? "/bin/" + name : null });
+      expect(result.agents?.find(agent => agent.id === "dsh-tui")).toMatchObject({
+        command: name, path: "/bin/" + name, available: true,
+      });
+    }
 
     expect(patch.agents).toEqual(expect.arrayContaining([
       expect.objectContaining({

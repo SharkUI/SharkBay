@@ -5695,7 +5695,7 @@ const allAgentCliDefinitions: AgentCliDefinition[] = [
   { id: "cursor", label: "Cursor CLI", shortLabel: "Cu" },
   { id: "gemini", label: "Gemini CLI", shortLabel: "G" },
   { id: "kiro", label: "Kiro CLI", shortLabel: "K" },
-  { id: "reasonix", label: "Reasonix", shortLabel: "Rx" },
+  { id: "dsh-tui", label: "dsh-TUI", shortLabel: "DS" },
   { id: "qwen", label: "Qwen Code", shortLabel: "Q" },
   { id: "opencode", label: "OpenCode", shortLabel: "O" },
 ];
@@ -5719,9 +5719,7 @@ const agentLaunchOptions: Record<string, AgentLaunchOption[]> = {
   kiro: [
     { flag: "--trust-all-tools", label: "Trust all tools", description: "Allows the model to use any tool to run commands without asking for confirmation", type: "toggle" },
   ],
-  reasonix: [
-    { flag: "--yolo", label: "YOLO mode", description: "Auto-approve all tool actions", type: "toggle" },
-  ],
+  "dsh-tui": [],
   qwen: [],
   opencode: [],
 };
@@ -5879,7 +5877,9 @@ function AgentCliDetailInstalled({ agent, options }: { agent: AgentCli; options:
             <small>{sessionHooks
               ? agent.id === "codex"
                 ? "Applies to SharkBay sessions. Review new hooks in Codex with /hooks."
-                : "Automatically registered when launched from SharkBay."
+                : agent.id === "dsh-tui"
+                  ? "Read native status reports from the dsh-TUI terminal."
+                  : "Automatically registered when launched from SharkBay."
               : "Not supported by this agent"}</small>
           </div>
         </label>
@@ -6678,7 +6678,7 @@ function AgentCliIcon({ agent }: { agent: AgentCli }) {
   if (agent.id === "claude") return <ClaudeCodeIcon />;
   if (agent.id === "gemini") return <GeminiCliIcon />;
   if (agent.id === "kiro") return <KiroIcon />;
-  if (agent.id === "reasonix") return <ReasonixIcon />;
+  if (agent.id === "dsh-tui") return <DshTuiIcon />;
   if (agent.id === "qwen") return <QwenIcon />;
   if (agent.id === "opencode") return <OpenCodeIcon />;
   if (agent.id === "cursor") return <CursorIcon />;
@@ -6693,7 +6693,7 @@ function AgentLogoIcon({ agentId, fallback, size = 16 }: { agentId: string; fall
   if (normalized === "claude") return <ClaudeCodeLogoColorIcon size={size} />;
   if (normalized === "gemini") return <GeminiCliLogoColorIcon size={size} />;
   if (normalized === "kiro") return <KiroLogoColorIcon size={size} />;
-  if (normalized === "reasonix") return <ReasonixLogoColorIcon size={size} />;
+  if (normalized === "dsh-tui") return <DshTuiLogoColorIcon size={size} />;
   if (normalized === "qwen") return <QwenLogoColorIcon size={size} />;
   if (normalized === "opencode") return <OpenCodeLogoColorIcon size={size} />;
   if (normalized === "cursor") return <CursorLogoColorIcon size={size} />;
@@ -6746,10 +6746,10 @@ function KiroLogoColorIcon({ size }: { size: number }) {
   );
 }
 
-function ReasonixLogoColorIcon({ size }: { size: number }) {
+function DshTuiLogoColorIcon({ size }: { size: number }) {
   return (
-    <svg aria-hidden="true" className="agent-logo-icon" height={size} viewBox="245 70 235 245" width={size}>
-      <ReasonixMark fill="#0153E5" />
+    <svg aria-hidden="true" className="agent-logo-icon" height={size} viewBox="0 0 20 20" width={size}>
+      <DshTuiMark fill="#4B6FFF" />
     </svg>
   );
 }
@@ -6814,22 +6814,17 @@ function KiroIcon() {
   );
 }
 
-function ReasonixIcon() {
+function DshTuiIcon() {
   return (
-    <svg aria-hidden="true" height="16" viewBox="245 70 235 245" width="16">
-      <ReasonixMark fill="currentColor" />
+    <svg aria-hidden="true" height="16" viewBox="0 0 20 20" width="16">
+      <DshTuiMark fill="currentColor" />
     </svg>
   );
 }
 
-function ReasonixMark({ fill }: { fill: string }) {
+function DshTuiMark({ fill }: { fill: string }) {
   return (
-    <>
-      <path d="M369.75,185.3c2.09,1.76,4.98,2.41,7.95,1.06,1.18-.54,1.96-1.91,1.47-3.25-3.92-10.71-14.97-18.54-19.38-12.48-.54.74-.52,1.7-.11,2.29.32.47.97.57,1.82.4,2.68-.56,6.02,1.31,5.7,4.3-.33,3.12.3,5.79,2.56,7.69Z" fill={fill} />
-      <path d="M434.28,204.78c10.12-11.32,16.46-25.01,18.67-40.07,5.04-32.93-11.31-63.01-42.11-75.75-10.83-4.35-21.95-6.2-33.76-6.09l-114.5.03v219.42s56.29-.04,56.29-.04v-77.17c-1.86-.69-3.15-1.27-3.15-1.27-12.24-5.59-21.6-15.29-26.74-27.44-6.56-15.51-4.54-32.9,5.78-46.12,10.28-12.84,24.31-16.92,40.41-14.67,5.95.83,12.3-6.15,24.4-4.81.81.09,1.63.7,1.71,1.18.28,1.65-4.4,2.54-4.4,7.05,0,1.9.85,4.1,2.65,5.36,6.17,4.33,11.51,9.19,17.1,14.22,2.72,2.44,11.93,9.31,14.27,3.72,1.37-3.26,2.27-6.68,3.18-10.15.45-1.72-.5-2.74-1.89-3.56-9.5-5.63-13.08-17.35-9.37-27.74.36-1,1.29-1.49,2.08-1.52,3.19-.14,1.49,5.78,9.38,8.21,7.49,2.31,7.71,8.53,11.35,6.05,8.48-5.78,11.54-1.05,19.41-8.46.81-.76,2.2-.82,3.04-.23.52.36.97,1.29.93,2.38-.23,6.26-2.67,12.24-6.95,16.84-8.09,8.69-14.89,4.53-15.33,10.62-1.29,17.86-7.13,35.69-19.81,48.66-.41.42-.65,1.01-.58,1.41.07.42.57.83,1.12,1.01l10.68,3.63c1.51.51,2.6,1.87,2.41,3.31-.17,1.26-1.17,2.37-2.61,2.85-7.84,2.59-16.26,2.14-24.24-.27-10.56,8.89-23.54,13.48-37.68,12.93l20.53,28.34,33.49,45.73,66.85-.09-56.68-76.53c13.19-3.89,24.78-10.87,34.07-20.94Z" fill={fill} />
-      <circle cx="362.14" cy="177.19" fill={fill} r="1.58" />
-      <path d="M300.31,167.85c-3.53.43-5.65,2.96-5.31,6.74,2.39,26.35,26.7,47.92,53.94,42.72,5.8-1.11,11.08-3.41,15.36-7.74-9.27-7.98-13.79-16.12-21.41-24.13-10.91-11.47-26.43-19.54-42.58-17.59Z" fill={fill} />
-    </>
+    <path fill={fill} fillRule="evenodd" d="M3 6h2V4h7v2h2v5h2V8h3v5h-2v2h-3v1H5v-1H3v-2H1V8h2Zm2 3v2h2V9Z" />
   );
 }
 

@@ -8,7 +8,7 @@ import { createGitRepoFixture, makeTempRoot, makeTestRuntime, writeJson } from "
 
 const ptyMock = vi.hoisted(() => {
   const writes: string[] = [];
-  const spawn = vi.fn(() => ({
+  const spawn = vi.fn((_file: string, _args: string[]) => ({
     pid: 4242,
     process: "opencode",
     write: vi.fn((data: string) => writes.push(data)),
@@ -33,10 +33,9 @@ describe("terminal bootstrap submission", () => {
     vi.useRealTimers();
   });
 
-  it.each([
-    { agentId: "opencode", submitDelayMs: 30 },
-    { agentId: "reasonix", submitDelayMs: 30 },
-  ] as const)("submits a $agentId review prompt with a separate delayed Enter", async ({ agentId, submitDelayMs }) => {
+  it("submits an opencode review prompt with a separate delayed Enter", async () => {
+    const agentId = "opencode";
+    const submitDelayMs = 30;
     const runtime = await makeTestRuntime(`terminal-${agentId}-bootstrap-config`);
     const root = await makeTempRoot(`terminal-${agentId}-bootstrap-root`);
     const repo = await createGitRepoFixture(root, `Terminal${agentId}BootstrapRepo`);
@@ -74,7 +73,7 @@ describe("terminal bootstrap submission", () => {
     }
   });
 
-  it.each(["opencode", "reasonix"] as const)("submits a %s Artifact prompt with its reserved path and completion command", async (agentId) => {
+  it.each(["opencode", "dsh-tui"] as const)("submits a %s Artifact prompt with its reserved path and completion command", async (agentId) => {
     const runtime = await makeTestRuntime(`terminal-${agentId}-artifact-config`);
     const root = await makeTempRoot(`terminal-${agentId}-artifact-root`);
     const repo = await createGitRepoFixture(root, `Terminal${agentId}ArtifactRepo`);
@@ -103,6 +102,14 @@ describe("terminal bootstrap submission", () => {
 
     try {
       await vi.advanceTimersByTimeAsync(2_000);
+      if (agentId === "dsh-tui") {
+        const command = ptyMock.spawn.mock.calls[0]![1][1];
+        expect(command).toContain("dsh-tui '--' ");
+        expect(command).toContain("artifact.sh complete --run artifact-test");
+        expect(command).toContain(".sharkbay/artifacts/ARTIFACT-TEST01.html");
+        expect(ptyMock.writes).toEqual([]);
+        return;
+      }
       expect(ptyMock.writes[0]).toContain("I'm starting a task-artifact session:");
       expect(ptyMock.writes[0]).toContain("artifact.sh complete --run artifact-test");
       expect(ptyMock.writes[0]).toContain(".sharkbay/artifacts/ARTIFACT-TEST01.html");
